@@ -71,8 +71,7 @@ internal static class WheelSkin
             {
                 Matrix00 = .72f,
                 Matrix11 = .72f,
-                Matrix22 = .72f,
-                Matrix33 = .65f
+                Matrix22 = .72f
             });
             graphics.DrawImage(image, new Rectangle(0, 0, edge, edge), 0, 0, edge, edge, GraphicsUnit.Pixel, attributes);
             return backdrop;

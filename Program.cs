@@ -179,7 +179,7 @@ internal sealed class WheelApplication : ApplicationContext
             if (!input.PrepareDisplay(gesture))
                 return;
             displayedGesture = gesture;
-            overlay.UpdateWheel(gesture.Placement, gesture.Pages.At(selection.Page), selection);
+            overlay.UpdateWheel(gesture.Placement, gesture.Pages.At(selection.Page), selection, settings.BackgroundTransparency);
         }
         catch (Win32Exception error)
         {

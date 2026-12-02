@@ -158,7 +158,7 @@ internal static class WheelPainter
     private static readonly SizeF LabelSize = new(70, 40);
     private static readonly RectangleF HubTitleBox = new(-28, 4, 56, 16);
 
-    public static void Draw(Graphics graphics, WheelSlots wheel, int selected, bool preview, int dragSource = -1,
+    public static void Draw(Graphics graphics, WheelSlots wheel, int selected, bool preview, int backgroundTransparency, int dragSource = -1,
         bool showOuterRing = true, PointF? pointerOffset = null, Bitmap? skin = null)
     {
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
@@ -169,10 +169,13 @@ internal static class WheelPainter
         using var shadow = new Pen(Color.FromArgb(60, 0, 14, 20), 4);
         graphics.DrawEllipse(shadow, -radius - 2, -radius + 1, 2 * radius + 4, 2 * radius + 4);
 
-        if (skin is not null)
-            DrawSkin(graphics, skin, radius);
+        float opacity = (100 - backgroundTransparency) / 100f;
+        float tintOpacity = skin is null ? opacity : opacity * .44f;
+        if (skin is not null && opacity > 0)
+            DrawSkin(graphics, skin, radius, (opacity - tintOpacity) / (1 - tintOpacity));
 
-        int sectorOpacity = skin is null ? 184 : 96;
+        // Keep the layered window hit-testable for the cursor even when the background looks transparent.
+        int sectorOpacity = Math.Max(1, (int)MathF.Round(255 * tintOpacity));
         using var inner = new SolidBrush(Color.FromArgb(sectorOpacity, 24, 56, 65));
         using var middle = new SolidBrush(Color.FromArgb(sectorOpacity, 17, 39, 48));
         using var middleAlternate = new SolidBrush(Color.FromArgb(sectorOpacity, 22, 46, 55));
@@ -183,7 +186,8 @@ internal static class WheelPainter
         using var brightText = new SolidBrush(Color.FromArgb(243, 254, 252));
         using var inheritedText = new SolidBrush(Color.FromArgb(165, 202, 204));
         using var darkText = new SolidBrush(Color.FromArgb(12, 47, 46));
-        using var textShadow = skin is null ? null : new SolidBrush(Color.FromArgb(224, 6, 17, 23));
+        using var textShadow = skin is not null || backgroundTransparency >= 50
+            ? new SolidBrush(Color.FromArgb(224, 6, 17, 23)) : null;
         using var dividingLine = new Pen(Color.FromArgb(176, 78, 113, 120), 1.2f);
         using var keyline = new Pen(Color.FromArgb(225, 125, 176, 178), 1.3f);
         using var dragLine = new Pen(Color.FromArgb(214, 158, 243, 221), 2f) { DashStyle = DashStyle.Dash };
@@ -215,7 +219,8 @@ internal static class WheelPainter
 
         graphics.DrawEllipse(keyline, -radius, -radius, radius * 2, radius * 2);
         float hubRadius = WheelGeometry.HubRadius;
-        using var hub = new SolidBrush(Color.FromArgb(194, 12, 30, 37));
+        int hubOpacity = Math.Max(1, (int)MathF.Round(255 * opacity));
+        using var hub = new SolidBrush(Color.FromArgb(hubOpacity, 12, 30, 37));
         graphics.FillEllipse(hub, -hubRadius, -hubRadius, hubRadius * 2, hubRadius * 2);
         graphics.DrawEllipse(keyline, -hubRadius, -hubRadius, hubRadius * 2, hubRadius * 2);
         if (selected >= 0 && selected < visibleSlots)
@@ -252,13 +257,8 @@ internal static class WheelPainter
             var textBox = new RectangleF(point.X - LabelSize.Width / 2, point.Y - LabelSize.Height / 2,
                 LabelSize.Width, LabelSize.Height);
             var textBrush = active ? darkText : preview && wheel.Inherits(i) ? inheritedText : brightText;
-            if (!active && textShadow is not null)
-            {
-                var shadowBox = textBox;
-                shadowBox.Offset(1, 1);
-                graphics.DrawString(action.Label, isInner ? innerFont : outerFont, textShadow, shadowBox, format);
-            }
-            graphics.DrawString(action.Label, isInner ? innerFont : outerFont, textBrush, textBox, format);
+            DrawLabel(graphics, action.Label, isInner ? innerFont : outerFont, textBrush, textBox, format,
+                active ? null : textShadow);
             graphics.Restore(state);
         }
 
@@ -267,18 +267,35 @@ internal static class WheelPainter
         {
             using var hubFont = new Font("Microsoft YaHei UI", 11f, FontStyle.Bold, GraphicsUnit.Pixel);
             format.FormatFlags = StringFormatFlags.NoWrap;
-            graphics.DrawString(wheel.Title, hubFont, brightText, HubTitleBox, format);
+            DrawLabel(graphics, wheel.Title, hubFont, brightText, HubTitleBox, format, textShadow);
         }
     }
 
-    private static void DrawSkin(Graphics graphics, Bitmap skin, float visibleRadius)
+    private static void DrawLabel(Graphics graphics, string label, Font font, Brush text, RectangleF bounds,
+        StringFormat format, Brush? shadow)
+    {
+        if (shadow is not null)
+        {
+            var shadowBounds = bounds;
+            shadowBounds.Offset(1, 1);
+            graphics.DrawString(label, font, shadow, shadowBounds, format);
+        }
+        graphics.DrawString(label, font, text, bounds, format);
+    }
+
+    private static void DrawSkin(Graphics graphics, Bitmap skin, float visibleRadius, float opacity)
     {
         using var clip = new GraphicsPath();
         clip.AddEllipse(-visibleRadius, -visibleRadius, 2 * visibleRadius, 2 * visibleRadius);
+        float hubRadius = WheelGeometry.HubRadius;
+        clip.AddEllipse(-hubRadius, -hubRadius, 2 * hubRadius, 2 * hubRadius);
         var state = graphics.Save();
         graphics.SetClip(clip, CombineMode.Intersect);
-        float radius = WheelGeometry.OuterRadius;
-        graphics.DrawImage(skin, new RectangleF(-radius, -radius, 2 * radius, 2 * radius));
+        int radius = (int)WheelGeometry.OuterRadius;
+        using var attributes = new ImageAttributes();
+        attributes.SetColorMatrix(new ColorMatrix { Matrix33 = opacity });
+        graphics.DrawImage(skin, new Rectangle(-radius, -radius, 2 * radius, 2 * radius),
+            0, 0, skin.Width, skin.Height, GraphicsUnit.Pixel, attributes);
         graphics.Restore(state);
     }
 
@@ -363,7 +380,7 @@ internal sealed class WheelOverlay : Form
         skin = next;
     }
 
-    public void UpdateWheel(WheelPlacement placement, WheelSlots wheel, WheelSelection selection)
+    public void UpdateWheel(WheelPlacement placement, WheelSlots wheel, WheelSelection selection, int backgroundTransparency)
     {
         int width = (int)(WheelGeometry.Width * placement.Scale / 2) * 2;
         int height = (int)(WheelGeometry.Height * placement.Scale / 2) * 2;
@@ -372,7 +389,8 @@ internal sealed class WheelOverlay : Form
         {
             graphics.TranslateTransform(width / 2f, height / 2f);
             graphics.ScaleTransform(placement.Scale, placement.Scale);
-            WheelPainter.Draw(graphics, wheel, selection.Slot, preview: false, showOuterRing: selection.OuterRingVisible,
+            WheelPainter.Draw(graphics, wheel, selection.Slot, preview: false, backgroundTransparency,
+                showOuterRing: selection.OuterRingVisible,
                 pointerOffset: selection.Slot >= 0 ? selection.PointerOffset : null, skin: skin);
         }
 

@@ -9,6 +9,6 @@
     <AssemblyName>指尖轮盘</AssemblyName>
     <RootNamespace>WheelMenu</RootNamespace>
     <ApplicationIcon>WheelMenu.ico</ApplicationIcon>
-    <Version>1.9.7</Version>
+    <Version>1.9.8</Version>
   </PropertyGroup>
 </Project>

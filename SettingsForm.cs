@@ -15,6 +15,11 @@ internal sealed class SettingsForm : Form
     private readonly ComboBox program = Picker("场景", []);
     private readonly SettingsToggle startup = new("开机启动");
     private readonly SettingsToggle outerRing = new("默认显示最外圈");
+    private readonly TrackBar transparency = new()
+    {
+        AccessibleName = "背景透明度", Minimum = 0, Maximum = 100, SmallChange = 1, LargeChange = 10,
+        TickStyle = TickStyle.None, AutoSize = false, Dock = DockStyle.Fill, Margin = new Padding(0, 3, 5, 3)
+    };
     private readonly Label selectedSlot = Caption("", Ink);
     private readonly ComboBox kind = Picker("动作类型", ["留空", "模拟快捷键", "打开目标"]);
     private readonly TextBox label = new() { AccessibleName = "动作名称", MaxLength = 24 };
@@ -47,6 +52,7 @@ internal sealed class SettingsForm : Form
         defaultActions = (WheelAction[])settings.Actions.Clone();
         blockedPrograms = settings.BlockedPrograms;
         outerRing.Checked = settings.ShowOuterRingByDefault;
+        transparency.Value = settings.BackgroundTransparency;
         profiles = settings.Profiles.Select(profile => profile with { Actions = (WheelAction[])profile.Actions.Clone() }).ToList();
         preview = new WheelPreview(new WheelSlots(defaultActions))
         {
@@ -55,6 +61,7 @@ internal sealed class SettingsForm : Form
         var initialSkin = WheelSkin.OpenBackdrop(settings.SkinImage);
         skinImage = initialSkin is null ? null : settings.SkinImage;
         preview.SetSkin(initialSkin);
+        preview.SetTransparency(transparency.Value);
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -74,7 +81,7 @@ internal sealed class SettingsForm : Form
         ForeColor = Ink;
         BackColor = Background;
         StartPosition = FormStartPosition.CenterScreen;
-        MinimumSize = new Size(900, 676);
+        MinimumSize = new Size(900, 714);
         ClientSize = new Size(1100, 970);
         MaximizeBox = false;
 
@@ -170,7 +177,7 @@ internal sealed class SettingsForm : Form
 
         var edit = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 11, Margin = Padding.Empty,
+            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 12, Margin = Padding.Empty,
             Padding = new Padding(16, 12, 16, 8), BackColor = Surface
         };
         edit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -180,6 +187,7 @@ internal sealed class SettingsForm : Form
             edit.RowStyles.Add(new RowStyle(SizeType.Absolute, row % 2 == 0 ? 20 : 32));
         edit.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         edit.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
+        edit.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
         edit.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
         var inspectorTitle = Caption("扇区设置", Ink);
         inspectorTitle.Font = new Font(Font.FontFamily, 11, FontStyle.Bold);
@@ -250,6 +258,29 @@ internal sealed class SettingsForm : Form
         resetSkin.Click += (_, _) => SetSkinDraft(null, null);
         skinRow.Controls.Add(resetSkin, 2, 0);
         edit.Controls.Add(skinRow, 0, 10);
+
+        var transparencyRow = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty
+        };
+        transparencyRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 82));
+        transparencyRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        transparencyRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 47));
+        transparencyRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        var transparencyTitle = Caption("背景透明度", Ink);
+        transparencyTitle.Anchor = AnchorStyles.Left;
+        transparencyRow.Controls.Add(transparencyTitle, 0, 0);
+        transparencyRow.Controls.Add(transparency, 1, 0);
+        var percentage = Caption($"{transparency.Value}%", Muted);
+        percentage.Anchor = AnchorStyles.Right;
+        transparencyRow.Controls.Add(percentage, 2, 0);
+        transparency.ValueChanged += (_, _) =>
+        {
+            percentage.Text = $"{transparency.Value}%";
+            preview.SetTransparency(transparency.Value);
+            SetStatus();
+        };
+        edit.Controls.Add(transparencyRow, 0, 11);
         workspace.Controls.Add(edit, 1, 0);
 
         var global = new TableLayoutPanel
@@ -594,7 +625,7 @@ internal sealed class SettingsForm : Form
         }
 
         var next = new WheelSettings((TriggerButton)trigger.SelectedIndex, defaultActions, profiles.ToArray(), blockedPrograms,
-            outerRing.Checked, skinImage);
+            outerRing.Checked, skinImage, transparency.Value);
         try
         {
             if (startup.Checked != startupInitiallyEnabled)
@@ -679,6 +710,7 @@ internal sealed class WheelPreview : Control
 {
     private WheelSlots wheel;
     private Bitmap? skin;
+    private int backgroundTransparency = WheelSettings.DefaultBackgroundTransparency;
     private int selected;
     private Point pressPoint;
     private int pressed = -1;
@@ -708,6 +740,12 @@ internal sealed class WheelPreview : Control
         Invalidate();
     }
 
+    public void SetTransparency(int value)
+    {
+        backgroundTransparency = value;
+        Invalidate();
+    }
+
     public void UpdateActions(WheelSlots next, int selection)
     {
         wheel = next;
@@ -721,7 +759,7 @@ internal sealed class WheelPreview : Control
         var state = e.Graphics.Save();
         e.Graphics.TranslateTransform(Width / 2f, Height / 2f);
         e.Graphics.ScaleTransform(ScaleFactor, ScaleFactor);
-        WheelPainter.Draw(e.Graphics, wheel, dragging ? dropTarget : selected, preview: true,
+        WheelPainter.Draw(e.Graphics, wheel, dragging ? dropTarget : selected, preview: true, backgroundTransparency,
             dragSource: dragging ? pressed : -1, skin: skin);
         e.Graphics.Restore(state);
         if (Focused && ShowFocusCues)
