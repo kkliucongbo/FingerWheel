@@ -13,6 +13,9 @@ permissions:
 jobs:
   build:
     runs-on: windows-2025
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+      artifact_name: ${{ steps.package.outputs.artifact_name }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -33,10 +36,86 @@ jobs:
           -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false
           -o ./dist
 
+      - name: Name the executable with its version
+        id: package
+        shell: pwsh
+        run: |
+          $version = (Select-Xml -LiteralPath WheelMenu.csproj -XPath '/Project/PropertyGroup/Version').Node.InnerText.Trim()
+          if ($version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$') {
+            throw "Expected a version such as 1.9.5 in WheelMenu.csproj. Found '$version'."
+          }
+          $artifact = "FingerWheel-win-x64-v$version"
+          Rename-Item -LiteralPath './dist/指尖轮盘.exe' -NewName "$artifact.exe"
+          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value @("version=$version", "artifact_name=$artifact")
+
       - name: Upload the portable executable
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: FingerWheel-win-x64
-          path: dist/指尖轮盘.exe
+          name: ${{ steps.package.outputs.artifact_name }}
+          path: dist/${{ steps.package.outputs.artifact_name }}.exe
           if-no-files-found: error
           compression-level: 0
+
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ needs.build.outputs.version }}
+      cancel-in-progress: false
+    steps:
+      - name: Download the portable executable
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build.outputs.artifact_name }}
+          path: release
+
+      - name: Publish the versioned release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+          ARTIFACT_NAME: ${{ needs.build.outputs.artifact_name }}
+        run: |
+          tag="v$VERSION"
+          file="$ARTIFACT_NAME.exe"
+          asset="release/$file"
+          test -s "$asset"
+
+          release=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" |
+            jq -sc --arg tag "$tag" 'map(.[]) | map(select(.tag_name == $tag)) | first // empty')
+          if [[ -n "$release" && $(jq -r '.draft' <<< "$release") == false ]]; then
+            jq -e --arg file "$file" 'any(.assets[]; .name == $file and .state == "uploaded")' <<< "$release" >/dev/null || {
+              echo "::error::Release $tag already exists without $file."
+              exit 1
+            }
+            echo "Release $tag already includes $file."
+            exit 0
+          fi
+
+          tag_ref=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" |
+            jq -r --arg ref "refs/tags/$tag" '.[] | select(.ref == $ref) | .ref')
+          if [[ -n "$tag_ref" && $(gh api "repos/$GH_REPO/commits/$tag" --jq '.sha') != "$GITHUB_SHA" ]]; then
+            echo "::error::Tag $tag points to a different commit."
+            exit 1
+          fi
+
+          flags=()
+          if [[ ${VERSION%%+*} == *-* ]]; then
+            flags+=(--prerelease)
+          fi
+          if [[ -z "$release" ]]; then
+            gh release create "$tag" "$asset" --target "$GITHUB_SHA" --title "指尖轮盘 $VERSION" --generate-notes "${flags[@]}"
+          else
+            jq -e --arg sha "$GITHUB_SHA" '.target_commitish == $sha' <<< "$release" >/dev/null || {
+              echo "::error::Draft release $tag was created for a different commit."
+              exit 1
+            }
+            if ! jq -e --arg file "$file" 'any(.assets[]; .name == $file and .state == "uploaded")' <<< "$release" >/dev/null; then
+              gh release upload "$tag" "$asset" --clobber
+            fi
+            gh release edit "$tag" --draft=false "${flags[@]}"
+          fi

@@ -40,11 +40,13 @@ dotnet publish .\WheelMenu.csproj -c Release -r win-x64 --self-contained true `
 
 构建完成后，程序位于 `dist\指尖轮盘.exe`。
 
-## GitHub 自动构建
+## GitHub 自动构建和发布
 
 推送到 `main` 分支，或打开、更新面向 `main` 的拉取请求时，GitHub Actions 会构建 Windows x64 便携版。也可以在 [Build Windows 工作流](https://github.com/kkliucongbo/FingerWheel/actions/workflows/build-windows.yml) 中选择 **Run workflow** 手动构建。
 
-构建成功后，在运行详情页的 **Artifacts** 区域下载 `FingerWheel-win-x64`，解压后运行 `指尖轮盘.exe`。
+构建成功后，在运行详情页的 **Artifacts** 区域下载带版本号的压缩包。解压后会得到同名 EXE，例如 `FingerWheel-win-x64-v1.9.5.exe`。
+
+`main` 分支的推送构建和手动构建成功后，工作流会读取 `WheelMenu.csproj` 中的版本号，创建对应的标签，并将 EXE 上传到 [GitHub Releases](https://github.com/kkliucongbo/FingerWheel/releases)。每个版本发布一次。发布新版本前，在项目文件中更新版本号。
 
 ## 本地 Git 忽略规则
 
