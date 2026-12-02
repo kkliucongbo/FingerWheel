@@ -51,10 +51,11 @@ internal sealed class WheelApplication : ApplicationContext
     private readonly ContextMenuStrip menu = new();
     private readonly ToolStripMenuItem pause;
     private readonly RegisteredWaitHandle wake;
-    private readonly System.Windows.Forms.Timer foregroundWatch = new() { Interval = 40 };
+    private readonly System.Windows.Forms.Timer wheelFrames = new() { Interval = 16 };
     private WheelSettings settings;
     private SettingsForm? editor;
     private WheelGesture? displayedGesture;
+    private (WheelGesture Gesture, WheelSelection Selection)? pendingFrame;
     private bool paused;
 
     public WheelApplication(EventWaitHandle showSettings)
@@ -80,40 +81,23 @@ internal sealed class WheelApplication : ApplicationContext
             Button = settings.Button,
             ShowOuterRingByDefault = settings.ShowOuterRingByDefault
         };
-        foregroundWatch.Tick += (_, _) =>
+        wheelFrames.Tick += (_, _) => DrawWheelFrame();
+        input.WheelChanged += (gesture, selection) =>
         {
-            if (displayedGesture is { } gesture && !gesture.Window.IsForeground)
-                input.Cancel(gesture);
+            pendingFrame = (gesture, selection);
+            wheelFrames.Start();
         };
-        input.WheelChanged += (gesture, selection) => Post(() =>
-        {
-            try
-            {
-                if (!gesture.Window.IsForeground)
-                {
-                    input.Cancel(gesture);
-                    return;
-                }
-                if (!input.PrepareDisplay(gesture))
-                    return;
-                if (!ReferenceEquals(displayedGesture, gesture))
-                {
-                    displayedGesture = gesture;
-                    foregroundWatch.Start();
-                }
-                overlay.UpdateWheel(gesture.Placement, gesture.Pages.At(selection.Page), selection);
-            }
-            catch (Win32Exception error)
-            {
-                input.Cancel(gesture);
-                Notify("无法显示轮盘", error.Message);
-            }
-        });
         input.WheelClosed += (gesture, selection) => Post(() =>
         {
-            foregroundWatch.Stop();
-            displayedGesture = null;
-            overlay.Clear();
+            if (ReferenceEquals(pendingFrame?.Gesture, gesture))
+                pendingFrame = null;
+            if (ReferenceEquals(displayedGesture, gesture))
+            {
+                displayedGesture = null;
+                overlay.Clear();
+            }
+            if (pendingFrame is null && displayedGesture is null)
+                wheelFrames.Stop();
             if (selection.Slot >= 0 && gesture.Window.IsForeground)
                 Run(() => ActionRunner.Run(gesture.Pages.At(selection.Page)[selection.Slot]));
         });
@@ -144,6 +128,36 @@ internal sealed class WheelApplication : ApplicationContext
             });
     }
 
+    private void DrawWheelFrame()
+    {
+        if (pendingFrame is not { } frame)
+        {
+            if (displayedGesture is { } active && !active.Window.IsForeground)
+                input.Cancel(active);
+            return;
+        }
+
+        pendingFrame = null;
+        var (gesture, selection) = frame;
+        try
+        {
+            if (!gesture.Window.IsForeground)
+            {
+                input.Cancel(gesture);
+                return;
+            }
+            if (!input.PrepareDisplay(gesture))
+                return;
+            displayedGesture = gesture;
+            overlay.UpdateWheel(gesture.Placement, gesture.Pages.At(selection.Page), selection);
+        }
+        catch (Win32Exception error)
+        {
+            input.Cancel(gesture);
+            Notify("无法显示轮盘", error.Message);
+        }
+    }
+
     private WheelPages? ResolvePages(DesktopWindow window)
     {
         string? executable = settings.Profiles.Length == 0 && settings.BlockedPrograms.Length == 0
@@ -153,7 +167,7 @@ internal sealed class WheelApplication : ApplicationContext
 
         var main = new WheelSlots(settings.Actions);
         var profile = executable is null ? null : settings.ForProgram(executable);
-        return new WheelPages(main, profile is null ? null : new WheelSlots(profile.Actions, settings.Actions));
+        return new WheelPages(main, profile is null ? null : new WheelSlots(profile, settings.Actions));
     }
 
     private void OpenSettings()
@@ -217,7 +231,7 @@ internal sealed class WheelApplication : ApplicationContext
         if (disposing)
         {
             wake.Unregister(null);
-            foregroundWatch.Dispose();
+            wheelFrames.Dispose();
             editor?.Close();
             input.Dispose();
             tray.Dispose();

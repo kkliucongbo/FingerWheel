@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace WheelMenu;
 
 internal sealed record WheelGesture(WheelPlacement Placement, DesktopWindow Window, WheelPages Pages);
-internal readonly record struct WheelSelection(WheelPage Page, int Slot, bool OuterRingVisible);
+internal readonly record struct WheelSelection(WheelPage Page, int Slot, bool OuterRingVisible, PointF PointerOffset = default);
 
 internal sealed class WheelInput : IDisposable
 {
@@ -125,10 +125,13 @@ internal sealed class WheelInput : IDisposable
             {
                 held.Phase = Phase.Visible;
                 double middleRadius = WheelGeometry.MiddleRadius * scale;
+                var offset = new PointF((point.X - held.Center.X) / scale, (point.Y - held.Center.Y) / scale);
+                int slot = WheelGeometry.Hit(offset.X, offset.Y);
                 var next = held.Selection with
                 {
-                    Slot = WheelGeometry.Hit(held.Center, point, scale),
-                    OuterRingVisible = ShowOuterRingByDefault || distanceSquared >= middleRadius * middleRadius
+                    Slot = slot,
+                    OuterRingVisible = ShowOuterRingByDefault || distanceSquared >= middleRadius * middleRadius,
+                    PointerOffset = slot >= 0 ? offset : PointF.Empty
                 };
                 if (isOpening || next != held.Selection)
                 {

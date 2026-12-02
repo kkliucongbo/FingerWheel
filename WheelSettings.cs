@@ -21,11 +21,22 @@ internal sealed record ProgramWheel(string ExecutablePath, WheelAction[] Actions
 
 internal enum WheelPage { Main, Scene }
 
-internal sealed record WheelSlots(WheelAction[] Actions, WheelAction[]? MainActions = null)
+internal sealed record WheelSlots(WheelAction[] Actions)
 {
-    public string Title => MainActions is null ? "主轮盘" : "分轮盘";
-    public bool Inherits(int slot) => MainActions is not null && Actions[slot].Kind == ActionKind.Empty;
-    public WheelAction this[int slot] => Inherits(slot) ? MainActions![slot] : Actions[slot];
+    private readonly WheelAction[]? mainActions;
+    public const string MainTitle = "主轮盘";
+    public string Title { get; } = MainTitle;
+    public bool IsScene => mainActions is not null;
+
+    public WheelSlots(ProgramWheel scene, WheelAction[] mainActions) : this(scene.Actions)
+    {
+        this.mainActions = mainActions;
+        string name = Path.GetFileNameWithoutExtension(scene.Name);
+        Title = string.IsNullOrWhiteSpace(name) ? scene.Name : name;
+    }
+
+    public bool Inherits(int slot) => mainActions is not null && Actions[slot].Kind == ActionKind.Empty;
+    public WheelAction this[int slot] => Inherits(slot) ? mainActions![slot] : Actions[slot];
 }
 
 internal sealed record WheelPages(WheelSlots Main, WheelSlots? Scene)

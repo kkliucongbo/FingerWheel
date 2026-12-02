@@ -32,7 +32,9 @@ internal sealed class SettingsForm : Form
     private string[] blockedPrograms;
     private readonly bool startupInitiallyEnabled;
     private WheelAction[] CurrentActions => ActionsAt(program.SelectedIndex);
-    private WheelSlots CurrentWheel => new(CurrentActions, program.SelectedIndex > 0 ? defaultActions : null);
+    private WheelSlots CurrentWheel => program.SelectedIndex > 0
+        ? new(profiles[program.SelectedIndex - 1], defaultActions)
+        : new(defaultActions);
     private int index;
     private bool loading;
 
@@ -404,7 +406,7 @@ internal sealed class SettingsForm : Form
         loading = true;
         program.BeginUpdate();
         program.Items.Clear();
-        program.Items.Add("主轮盘");
+        program.Items.Add(WheelSlots.MainTitle);
         foreach (var profile in profiles)
             program.Items.Add(profile.Name);
         program.SelectedIndex = selected;

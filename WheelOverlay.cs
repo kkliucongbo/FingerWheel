@@ -156,9 +156,10 @@ internal static class WheelGeometry
 internal static class WheelPainter
 {
     private static readonly SizeF LabelSize = new(70, 40);
+    private static readonly RectangleF HubTitleBox = new(-28, 4, 56, 16);
 
     public static void Draw(Graphics graphics, WheelSlots wheel, int selected, bool preview, int dragSource = -1,
-        bool showOuterRing = true)
+        bool showOuterRing = true, PointF? pointerOffset = null)
     {
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
         graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
@@ -183,7 +184,6 @@ internal static class WheelPainter
         using var dragLine = new Pen(Color.FromArgb(214, 158, 243, 221), 2f) { DashStyle = DashStyle.Dash };
         using var innerFont = new Font("Microsoft YaHei UI", 13f, FontStyle.Bold, GraphicsUnit.Pixel);
         using var outerFont = new Font("Microsoft YaHei UI", 12f, FontStyle.Regular, GraphicsUnit.Pixel);
-        using var hubFont = new Font("Microsoft YaHei UI", 11f, FontStyle.Bold, GraphicsUnit.Pixel);
         using var format = new StringFormat
         {
             Alignment = StringAlignment.Center,
@@ -219,7 +219,11 @@ internal static class WheelPainter
             Font font = selected < WheelGeometry.InnerSlots ? innerFont : outerFont;
             SizeF textSize = action.Kind == ActionKind.Empty ? new SizeF(4, 4) :
                 graphics.MeasureString(action.Label, font, LabelSize, format);
-            DrawArrow(graphics, WheelGeometry.Sector(selected), textSize);
+            var state = graphics.Save();
+            if (wheel.IsScene)
+                graphics.SetClip(RectangleF.Inflate(HubTitleBox, 0, -2), CombineMode.Exclude);
+            DrawArrow(graphics, WheelGeometry.Sector(selected), textSize, pointerOffset);
+            graphics.Restore(state);
         }
 
         for (int i = 0; i < visibleSlots; i++)
@@ -248,7 +252,12 @@ internal static class WheelPainter
         }
 
         graphics.FillEllipse(accent, -2, -2, 4, 4);
-        graphics.DrawString(wheel.Title, hubFont, brightText, new RectangleF(-30, 5, 60, 19), format);
+        if (wheel.IsScene)
+        {
+            using var hubFont = new Font("Microsoft YaHei UI", 11f, FontStyle.Bold, GraphicsUnit.Pixel);
+            format.FormatFlags = StringFormatFlags.NoWrap;
+            graphics.DrawString(wheel.Title, hubFont, brightText, HubTitleBox, format);
+        }
     }
 
     private static GraphicsPath SectorPath(WheelSector geometry)
@@ -265,15 +274,22 @@ internal static class WheelPainter
     private static float LabelRadius(WheelSector geometry) => (geometry.Near + geometry.Far) / 2 +
         (geometry.Near == WheelGeometry.HubRadius ? 6 : 0);
 
-    private static void DrawArrow(Graphics graphics, WheelSector geometry, SizeF textSize)
+    private static void DrawArrow(Graphics graphics, WheelSector geometry, SizeF textSize, PointF? pointerOffset)
     {
         PointF direction = geometry.AtRadius(1);
+        float pointerRadius = float.PositiveInfinity;
+        if (pointerOffset is { } pointer)
+        {
+            pointerRadius = MathF.Sqrt(pointer.X * pointer.X + pointer.Y * pointer.Y);
+            direction = new PointF(pointer.X / pointerRadius, pointer.Y / pointerRadius);
+        }
         float halfWidth = Math.Clamp(textSize.Width / 2, 2, LabelSize.Width / 2);
         float halfHeight = Math.Clamp(textSize.Height / 2, 2, LabelSize.Height / 2);
         float textEdge = MathF.Min(halfWidth / MathF.Abs(direction.X), halfHeight / MathF.Abs(direction.Y));
-        float tipRadius = LabelRadius(geometry) - textEdge - 5;
-        PointF tip = geometry.AtRadius(tipRadius);
-        PointF stem = geometry.AtRadius(tipRadius - 15);
+        float tipRadius = MathF.Min(LabelRadius(geometry) - textEdge - 5, pointerRadius - 8);
+        float stemRadius = tipRadius - 15;
+        PointF tip = new(direction.X * tipRadius, direction.Y * tipRadius);
+        PointF stem = new(direction.X * stemRadius, direction.Y * stemRadius);
         var head = new PointF[]
         {
             tip,
@@ -302,6 +318,7 @@ internal sealed class WheelOverlay : Form
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         TopMost = true;
+        Cursor = Cursors.Default;
         StartPosition = FormStartPosition.Manual;
         Text = "指尖轮盘 · 轮盘菜单";
     }
@@ -311,7 +328,7 @@ internal sealed class WheelOverlay : Form
         get
         {
             var parameters = base.CreateParams;
-            parameters.ExStyle |= 0x00080000 | 0x08000000 | 0x00000080 | 0x00000020;
+            parameters.ExStyle |= 0x00080000 | 0x08000000 | 0x00000080;
             return parameters;
         }
     }
@@ -325,7 +342,8 @@ internal sealed class WheelOverlay : Form
         {
             graphics.TranslateTransform(width / 2f, height / 2f);
             graphics.ScaleTransform(placement.Scale, placement.Scale);
-            WheelPainter.Draw(graphics, wheel, selection.Slot, preview: false, showOuterRing: selection.OuterRingVisible);
+            WheelPainter.Draw(graphics, wheel, selection.Slot, preview: false, showOuterRing: selection.OuterRingVisible,
+                pointerOffset: selection.Slot >= 0 ? selection.PointerOffset : null);
         }
 
         var location = new NativePoint { X = placement.Center.X - width / 2, Y = placement.Center.Y - height / 2 };
