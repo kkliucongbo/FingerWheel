@@ -33,6 +33,7 @@ internal sealed class SettingsForm : Form
     private readonly ContextMenuStrip browseMenu = new();
     private readonly ToolTip tips = new();
     private readonly WheelPreview preview;
+    private readonly WheelSettingsStore settingsStore;
     private readonly List<ProgramWheel> profiles;
     private WheelAction[] defaultActions;
     private string[] blockedPrograms;
@@ -47,8 +48,9 @@ internal sealed class SettingsForm : Form
 
     public WheelSettings? Saved { get; private set; }
 
-    public SettingsForm(WheelSettings settings, Icon appIcon, ShortcutRecorder shortcutRecorder)
+    public SettingsForm(WheelSettings settings, Icon appIcon, ShortcutRecorder shortcutRecorder, WheelSettingsStore settingsStore)
     {
+        this.settingsStore = settingsStore;
         defaultActions = (WheelAction[])settings.Actions.Clone();
         blockedPrograms = settings.BlockedPrograms;
         outerRing.Checked = settings.ShowOuterRingByDefault;
@@ -629,9 +631,9 @@ internal sealed class SettingsForm : Form
         try
         {
             if (startup.Checked != startupInitiallyEnabled)
-                StartupRegistration.SaveWithStartup(startup.Checked, next.Save);
+                StartupRegistration.SaveWithStartup(startup.Checked, () => settingsStore.Save(next));
             else
-                next.Save();
+                settingsStore.Save(next);
             Saved = next;
             DialogResult = DialogResult.OK;
             Close();

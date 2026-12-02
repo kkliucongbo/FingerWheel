@@ -53,6 +53,7 @@ internal sealed class WheelApplication : ApplicationContext
     private readonly RegisteredWaitHandle wake;
     private readonly System.Windows.Forms.Timer wheelFrames = new() { Interval = 16 };
     private readonly System.Windows.Forms.Timer browserFocus = new() { Interval = 120 };
+    private readonly WheelSettingsStore settingsStore = new();
     private WheelSettings settings;
     private SettingsForm? editor;
     private WheelGesture? displayedGesture;
@@ -66,9 +67,9 @@ internal sealed class WheelApplication : ApplicationContext
         string? configurationError = null;
         try
         {
-            settings = WheelSettings.Load(out firstRun, out string? creationError);
+            settings = settingsStore.Load(out firstRun, out string? creationError);
             if (creationError is not null)
-                configurationError = "无法在 EXE 同目录创建 settings.json。" + Environment.NewLine + creationError;
+                configurationError = "无法创建 settings.json。" + Environment.NewLine + creationError;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
@@ -215,7 +216,7 @@ internal sealed class WheelApplication : ApplicationContext
         }
 
         input.Cancel();
-        editor = new SettingsForm(settings, icon, input.ShortcutCapture);
+        editor = new SettingsForm(settings, icon, input.ShortcutCapture, settingsStore);
         editor.FormClosed += (_, _) =>
         {
             if (editor.Saved is { } saved)

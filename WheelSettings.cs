@@ -92,37 +92,7 @@ internal sealed record WheelSettings(TriggerButton Button, WheelAction[] Actions
         Converters = { new JsonStringEnumConverter(allowIntegerValues: false) }
     };
 
-    private static readonly string FilePath = Path.Combine(AppContext.BaseDirectory, "settings.json");
-
-    public static WheelSettings Load(out bool firstRun, out string? creationError)
-    {
-        firstRun = false;
-        creationError = null;
-        if (File.Exists(FilePath))
-            return ReadSettings(File.ReadAllText(FilePath));
-
-        string legacyPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "FingerWheel", "settings.json");
-        string? legacyJson = File.Exists(legacyPath) ? File.ReadAllText(legacyPath) : null;
-        firstRun = legacyJson is null;
-        WheelSettings settings = legacyJson is null ? Default() : ReadSettings(legacyJson);
-        try
-        {
-            WriteSettings(legacyJson ?? JsonSerializer.Serialize(settings, JsonOptions), overwrite: false);
-        }
-        catch (IOException) when (File.Exists(FilePath))
-        {
-            firstRun = false;
-            return ReadSettings(File.ReadAllText(FilePath));
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            creationError = error.Message;
-        }
-        return settings;
-    }
-
-    private static WheelSettings ReadSettings(string json)
+    public static WheelSettings FromJson(string json)
     {
         var settings = JsonSerializer.Deserialize<StoredSettings>(json, JsonOptions);
         if (settings is null || !Enum.IsDefined(settings.Button) || settings.Actions is null ||
@@ -157,22 +127,7 @@ internal sealed record WheelSettings(TriggerButton Button, WheelAction[] Actions
     private sealed record StoredSettings(TriggerButton Button, WheelAction[]? Actions, ProgramWheel[]? Profiles,
         string[]? BlockedPrograms, bool? ShowOuterRingByDefault, JsonElement SkinImage, int? BackgroundTransparency);
 
-    public void Save() => WriteSettings(JsonSerializer.Serialize(this, JsonOptions), overwrite: true);
-
-    private static void WriteSettings(string json, bool overwrite)
-    {
-        string tempPath = FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            File.WriteAllText(tempPath, json);
-            File.Move(tempPath, FilePath, overwrite);
-        }
-        finally
-        {
-            if (File.Exists(tempPath))
-                File.Delete(tempPath);
-        }
-    }
+    public string ToJson() => JsonSerializer.Serialize(this, JsonOptions);
 }
 
 internal static class ActionRunner

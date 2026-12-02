@@ -4,10 +4,10 @@
 
 ## 下载并运行
 
-以下使用说明对应源码版本 1.9.8。便携版版本以 Releases 页面为准。
+以下使用说明对应源码版本 1.9.9。便携版版本以 Releases 页面为准。
 
 1. 在 [GitHub Releases](https://github.com/kkliucongbo/FingerWheel/releases/latest) 下载 Windows x64 便携版 EXE。程序已打包 .NET 运行时。
-2. 将 EXE 放在有写入权限的文件夹中并双击运行。左键点击任务栏通知区域里的指尖轮盘图标，即可打开或恢复设置。设置窗口最小化或隐藏时，轮盘仍可触发。
+2. 双击 EXE 运行。左键点击任务栏通知区域里的指尖轮盘图标，即可打开或恢复设置。设置窗口最小化或隐藏时，轮盘仍可触发。
 3. 按住鼠标右键并移动光标。将光标移到目标扇区后松开右键，运行该扇区的动作。可在设置中把触发键改为中键或鼠标侧键。
 
 ## 编辑轮盘和场景
@@ -27,7 +27,7 @@
 
 ## 迁移配置
 
-配置文件 `settings.json` 保存在 EXE 所在文件夹，并包含导入的轮盘皮肤。迁移时一起复制这两个文件。如果目标电脑的程序或文件路径不同，可在设置里重新选择。
+便携版的 `settings.json` 通常保存在 EXE 同目录，并包含导入的皮肤。安装到 `Program Files` 时，配置保存在 `%LOCALAPPDATA%\FingerWheel\Installed\settings.json`。首次启动优先导入 EXE 同目录已有的配置。其他只读目录的配置保存在 `%LOCALAPPDATA%\FingerWheel\ReadOnly` 下。迁移时，把正在使用的 `settings.json` 和 EXE 一起复制到目标位置。如果目标电脑的程序或文件路径不同，可在设置里重新选择。
 
 ## 从源码构建
 
