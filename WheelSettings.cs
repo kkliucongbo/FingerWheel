@@ -201,9 +201,29 @@ internal static class ActionRunner
                     ? WindowPrograms.ProtocolExecutable(uri.Scheme) : null;
                 if (browser is not null)
                     WindowPrograms.AllowExecutableForeground(browser);
-                Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
+                Process.Start(StartInfoForTarget(target))?.Dispose();
                 return browser;
         }
         return null;
+    }
+
+    private static ProcessStartInfo StartInfoForTarget(string target)
+    {
+        if (target.StartsWith(@"\\", StringComparison.Ordinal) &&
+            !target.StartsWith(@"\\?\", StringComparison.Ordinal) &&
+            !target.StartsWith(@"\\.\", StringComparison.Ordinal))
+        {
+            string networkPath = target.TrimStart('\\');
+            string server = networkPath.TrimEnd('\\');
+            if (server.Length > 0 && !server.Contains('\\'))
+            {
+                // A bare server is a File Explorer location rather than a file-system directory.
+                string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+                return new ProcessStartInfo(explorer) { ArgumentList = { @"\\" + server } };
+            }
+            target = @"\\" + networkPath;
+        }
+
+        return new ProcessStartInfo(target) { UseShellExecute = true };
     }
 }
