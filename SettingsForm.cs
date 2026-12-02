@@ -551,7 +551,7 @@ internal sealed class SettingsForm : Form
         value.Multiline = multiline;
         value.AcceptsReturn = multiline;
         value.ScrollBars = multiline ? ScrollBars.Vertical : ScrollBars.None;
-        valueRowHeight.Height = LogicalToDeviceUnits(multiline ? 76 : 32);
+        valueRowHeight.Height = LogicalToDeviceUnits(multiline ? 56 : 32);
         valueCaption.Text = type switch
         {
             ActionKind.Command => "命令行",
@@ -572,7 +572,7 @@ internal sealed class SettingsForm : Form
             ActionKind.Shortcut => "点击「捕获…」，按下键盘快捷键或鼠标按键。",
             ActionKind.Open => "支持程序、文件、文件夹和网址。",
             ActionKind.Command => "通过 Windows 命令提示符在后台执行，可填写参数。",
-            ActionKind.Text => "松开触发键后，将文本键入当前焦点处，支持中英文和换行。",
+            ActionKind.Text => "键入到当前焦点处，支持换行。",
             _ when program.SelectedIndex > 0 && defaultActions[index].Kind != ActionKind.Empty =>
                 $"使用主轮盘同位置的「{defaultActions[index].Label}」。",
             _ when program.SelectedIndex > 0 => "主轮盘的这个位置也是空的。",

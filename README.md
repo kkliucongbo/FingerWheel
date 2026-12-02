@@ -4,7 +4,7 @@
 
 ## 下载并运行
 
-以下使用说明对应源码版本 1.9.10。便携版版本以 Releases 页面为准。
+以下使用说明对应源码版本 1.9.11。便携版版本以 Releases 页面为准。
 
 1. 在 [GitHub Releases](https://github.com/kkliucongbo/FingerWheel/releases/latest) 下载 Windows x64 便携版 EXE。程序已打包 .NET 运行时。
 2. 双击 EXE 运行。左键点击任务栏通知区域里的指尖轮盘图标，即可打开或恢复设置。设置窗口最小化或隐藏时，轮盘仍可触发。
