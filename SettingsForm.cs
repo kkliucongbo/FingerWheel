@@ -21,9 +21,11 @@ internal sealed class SettingsForm : Form
         TickStyle = TickStyle.None, AutoSize = false, Dock = DockStyle.Fill, Margin = new Padding(0, 3, 5, 3)
     };
     private readonly Label selectedSlot = Caption("", Ink);
-    private readonly ComboBox kind = Picker("动作类型", ["留空", "模拟快捷键", "打开目标"]);
+    private readonly ComboBox kind = Picker("动作类型", ["留空", "模拟快捷键", "打开目标", "运行命令", "模拟输入"]);
     private readonly TextBox label = new() { AccessibleName = "动作名称", MaxLength = 24 };
-    private readonly TextBox value = new() { AccessibleName = "快捷键或路径" };
+    private readonly Label valueCaption = Caption("", Ink);
+    private readonly TextBox value = new();
+    private readonly RowStyle valueRowHeight = new(SizeType.Absolute, 32);
     private readonly Label help = Caption("", Muted);
     private readonly Label status = Caption(SaveHint, Muted);
     private readonly Button pickValue = MakeButton("浏览…", 78);
@@ -185,8 +187,9 @@ internal sealed class SettingsForm : Form
         edit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         edit.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
         edit.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
-        for (int row = 0; row < 6; row++)
+        for (int row = 0; row < 5; row++)
             edit.RowStyles.Add(new RowStyle(SizeType.Absolute, row % 2 == 0 ? 20 : 32));
+        edit.RowStyles.Add(valueRowHeight);
         edit.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         edit.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
         edit.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
@@ -199,16 +202,20 @@ internal sealed class SettingsForm : Form
         edit.Controls.Add(selectedSlot, 0, 1);
         AddField(edit, 2, "动作类型", kind);
         AddField(edit, 4, "动作名称", label);
-        var targetRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
+        var targetRow = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty
+        };
         targetRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         targetRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        value.Dock = DockStyle.Top;
+        value.Dock = DockStyle.Fill;
         value.Margin = Padding.Empty;
         pickValue.Margin = new Padding(6, 0, 0, 0);
         pickValue.Height = 30;
         targetRow.Controls.Add(value, 0, 0);
         targetRow.Controls.Add(pickValue, 1, 0);
-        AddField(edit, 6, "快捷键或路径", targetRow);
+        edit.Controls.Add(valueCaption, 0, 6);
+        edit.Controls.Add(targetRow, 0, 7);
         help.AutoSize = false;
         help.Dock = DockStyle.Fill;
         edit.Controls.Add(help, 0, 8);
@@ -404,7 +411,19 @@ internal sealed class SettingsForm : Form
             (actions[source], actions[target]) = (actions[target], actions[source]);
             ShowAction(target);
         };
-        kind.SelectedIndexChanged += (_, _) => { if (!loading) { UpdateEditor(); UpdateDraft(); } };
+        kind.SelectedIndexChanged += (_, _) =>
+        {
+            if (loading)
+                return;
+            var previous = CurrentActions[index].Kind;
+            var next = (ActionKind)kind.SelectedIndex;
+            loading = true;
+            if ((previous is ActionKind.Command or ActionKind.Text) || (next is ActionKind.Command or ActionKind.Text))
+                value.Clear();
+            UpdateEditor();
+            loading = false;
+            UpdateDraft();
+        };
         label.TextChanged += (_, _) => UpdateDraft();
         value.TextChanged += (_, _) => UpdateDraft();
         browseMenu.Items.Add("程序或文件…", null, (_, _) =>
@@ -514,9 +533,9 @@ internal sealed class SettingsForm : Form
         selectedSlot.Text = WheelGeometry.SlotNames[selected];
         WheelAction action = CurrentActions[selected];
         kind.SelectedIndex = (int)action.Kind;
+        UpdateEditor();
         label.Text = action.Label;
         value.Text = action.Value;
-        UpdateEditor();
         loading = false;
         preview.UpdateActions(CurrentWheel, index);
         SetStatus();
@@ -525,16 +544,35 @@ internal sealed class SettingsForm : Form
     private void UpdateEditor()
     {
         var type = (ActionKind)kind.SelectedIndex;
+        bool multiline = type == ActionKind.Text;
         label.Enabled = type != ActionKind.Empty;
         value.Enabled = type != ActionKind.Empty;
         value.ReadOnly = type == ActionKind.Shortcut;
-        pickValue.Visible = type != ActionKind.Empty;
+        value.Multiline = multiline;
+        value.AcceptsReturn = multiline;
+        value.ScrollBars = multiline ? ScrollBars.Vertical : ScrollBars.None;
+        valueRowHeight.Height = LogicalToDeviceUnits(multiline ? 76 : 32);
+        valueCaption.Text = type switch
+        {
+            ActionKind.Command => "命令行",
+            ActionKind.Text => "输入文本",
+            _ => "快捷键或路径"
+        };
+        value.AccessibleName = valueCaption.Text;
+        pickValue.Visible = type is ActionKind.Shortcut or ActionKind.Open;
         pickValue.Text = type == ActionKind.Shortcut ? "捕获…" : "浏览…";
-        value.PlaceholderText = type == ActionKind.Open ? "C:\\文件夹 或 https://example.com" : "";
+        value.PlaceholderText = type switch
+        {
+            ActionKind.Open => "C:\\文件夹 或 https://example.com",
+            ActionKind.Command => "例如 echo Hello",
+            _ => ""
+        };
         help.Text = type switch
         {
             ActionKind.Shortcut => "点击「捕获…」，按下键盘快捷键或鼠标按键。",
             ActionKind.Open => "支持程序、文件、文件夹和网址。",
+            ActionKind.Command => "通过 Windows 命令提示符在后台执行，可填写参数。",
+            ActionKind.Text => "松开触发键后，将文本键入当前焦点处，支持中英文和换行。",
             _ when program.SelectedIndex > 0 && defaultActions[index].Kind != ActionKind.Empty =>
                 $"使用主轮盘同位置的「{defaultActions[index].Label}」。",
             _ when program.SelectedIndex > 0 => "主轮盘的这个位置也是空的。",
@@ -546,7 +584,9 @@ internal sealed class SettingsForm : Form
     {
         if (loading)
             return;
-        CurrentActions[index] = new WheelAction(label.Text.Trim(), (ActionKind)kind.SelectedIndex, value.Text.Trim());
+        var type = (ActionKind)kind.SelectedIndex;
+        CurrentActions[index] = new WheelAction(label.Text.Trim(), type,
+            type == ActionKind.Text ? value.Text : value.Text.Trim());
         preview.UpdateActions(CurrentWheel, index);
         SetStatus();
     }

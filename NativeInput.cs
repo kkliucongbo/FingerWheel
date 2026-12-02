@@ -44,6 +44,26 @@ internal static class NativeInput
             Send(inputs.ToArray());
     }
 
+    public static void SendText(string text)
+    {
+        const uint unicode = 0x0004;
+        const int batchSize = 512;
+        var inputs = new List<Input>(Math.Min(text.Length, batchSize / 2) * 2);
+        // Windows edit controls receive a single carriage return for each line break.
+        foreach (char character in text.Replace("\r\n", "\r").Replace('\n', '\r'))
+        {
+            inputs.Add(Keyboard(0, character, unicode, keyUp: false));
+            inputs.Add(Keyboard(0, character, unicode, keyUp: true));
+            if (inputs.Count >= batchSize && !char.IsHighSurrogate(character))
+            {
+                Send(inputs.ToArray());
+                inputs.Clear();
+            }
+        }
+        if (inputs.Count > 0)
+            Send(inputs.ToArray());
+    }
+
     public static void ResetKeyboardState()
     {
         var releases = new List<Input>();
@@ -87,20 +107,23 @@ internal static class NativeInput
             Keys.PageUp or Keys.PageDown or Keys.Insert or Keys.Delete or Keys.LWin or Keys.RWin or
             Keys.RControlKey or Keys.RMenu or Keys.Divide or
             Keys.NumLock or Keys.PrintScreen || (int)key is >= 166 and <= 183;
-        return new Input
-        {
-            Type = 1,
-            Data = new InputData
-            {
-                Keyboard = new KeyboardInput
-                {
-                    Key = (ushort)key,
-                    Flags = (extended ? 1u : 0u) | (keyUp ? 2u : 0u),
-                    Extra = ReplayMarker
-                }
-            }
-        };
+        return Keyboard((ushort)key, 0, extended ? 1u : 0u, keyUp);
     }
+
+    private static Input Keyboard(ushort key, ushort scan, uint flags, bool keyUp) => new()
+    {
+        Type = 1,
+        Data = new InputData
+        {
+            Keyboard = new KeyboardInput
+            {
+                Key = key,
+                Scan = scan,
+                Flags = flags | (keyUp ? 2u : 0u),
+                Extra = ReplayMarker
+            }
+        }
+    };
 
     private static void Send(Input[] inputs)
     {

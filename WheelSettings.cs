@@ -6,7 +6,7 @@ namespace WheelMenu;
 
 internal enum TriggerButton { Right, Middle, Back, Forward }
 
-internal enum ActionKind { Empty, Shortcut, Open }
+internal enum ActionKind { Empty, Shortcut, Open, Command, Text }
 
 internal sealed record WheelAction(string Label, ActionKind Kind, string Value)
 {
@@ -144,6 +144,11 @@ internal static class ActionRunner
             return "请点击「捕获…」设置有效的快捷键或鼠标按键。";
         if (action.Kind == ActionKind.Open && string.IsNullOrWhiteSpace(action.Value))
             return "请输入软件、文件、文件夹路径或网页网址。";
+        if (action.Kind == ActionKind.Command && (string.IsNullOrWhiteSpace(action.Value) ||
+            action.Value.Contains('\r') || action.Value.Contains('\n')))
+            return "请输入一行要运行的 Windows 命令。";
+        if (action.Kind == ActionKind.Text && action.Value.Length == 0)
+            return "请输入要模拟键入的文本。";
         return null;
     }
 
@@ -163,6 +168,18 @@ internal static class ActionRunner
                     WindowPrograms.AllowExecutableForeground(browser);
                 Process.Start(StartInfoForTarget(target))?.Dispose();
                 return browser;
+            case ActionKind.Command:
+                Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"))
+                {
+                    // cmd /s removes the outer quotes and leaves the command's own quotes intact.
+                    Arguments = $"/d /s /c \"{action.Value}\"",
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                })?.Dispose();
+                break;
+            case ActionKind.Text:
+                NativeInput.SendText(action.Value);
+                break;
         }
         return null;
     }
