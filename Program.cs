@@ -1,0 +1,230 @@
+using System.ComponentModel;
+using System.Security.Principal;
+
+namespace WheelMenu;
+
+internal static class Program
+{
+    [STAThread]
+    private static void Main()
+    {
+        ApplicationConfiguration.Initialize();
+        using var identity = WindowsIdentity.GetCurrent();
+        string instance = @"Local\FingerWheel." + identity.User!.Value;
+        using var showSettings = new EventWaitHandle(false, EventResetMode.AutoReset, instance + ".Settings");
+        using var singleInstance = new Mutex(false, instance);
+        try
+        {
+            if (!singleInstance.WaitOne(0))
+            {
+                showSettings.Set();
+                return;
+            }
+        }
+        catch (AbandonedMutexException)
+        {
+            // Windows transferred ownership after the previous instance exited.
+        }
+
+        try
+        {
+            using var app = new WheelApplication(showSettings);
+            Application.Run(app);
+        }
+        catch (Exception error)
+        {
+            MessageBox.Show(error.Message, "无法启动指尖轮盘", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            singleInstance.ReleaseMutex();
+        }
+    }
+}
+
+internal sealed class WheelApplication : ApplicationContext
+{
+    private readonly WheelOverlay overlay = new();
+    private readonly WheelInput input;
+    private readonly NotifyIcon tray;
+    private readonly Icon icon;
+    private readonly ContextMenuStrip menu = new();
+    private readonly ToolStripMenuItem pause;
+    private readonly RegisteredWaitHandle wake;
+    private readonly System.Windows.Forms.Timer foregroundWatch = new() { Interval = 40 };
+    private WheelSettings settings;
+    private SettingsForm? editor;
+    private WheelGesture? displayedGesture;
+    private bool paused;
+
+    public WheelApplication(EventWaitHandle showSettings)
+    {
+        bool firstRun = false;
+        string? configurationError = null;
+        try
+        {
+            settings = WheelSettings.Load(out firstRun, out string? creationError);
+            if (creationError is not null)
+                configurationError = "无法在 EXE 同目录创建 settings.json。" + Environment.NewLine + creationError;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            settings = WheelSettings.Default();
+            configurationError = "读取配置失败，已载入默认轮盘。" + Environment.NewLine + error.Message;
+        }
+
+        icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? (Icon)SystemIcons.Application.Clone();
+        _ = overlay.Handle;
+        input = new WheelInput(ResolvePages)
+        {
+            Button = settings.Button,
+            ShowOuterRingByDefault = settings.ShowOuterRingByDefault
+        };
+        foregroundWatch.Tick += (_, _) =>
+        {
+            if (displayedGesture is { } gesture && !gesture.Window.IsForeground)
+                input.Cancel(gesture);
+        };
+        input.WheelChanged += (gesture, selection) => Post(() =>
+        {
+            try
+            {
+                if (!gesture.Window.IsForeground)
+                {
+                    input.Cancel(gesture);
+                    return;
+                }
+                if (!input.PrepareDisplay(gesture))
+                    return;
+                if (!ReferenceEquals(displayedGesture, gesture))
+                {
+                    displayedGesture = gesture;
+                    foregroundWatch.Start();
+                }
+                overlay.UpdateWheel(gesture.Placement, gesture.Pages.At(selection.Page), selection);
+            }
+            catch (Win32Exception error)
+            {
+                input.Cancel(gesture);
+                Notify("无法显示轮盘", error.Message);
+            }
+        });
+        input.WheelClosed += (gesture, selection) => Post(() =>
+        {
+            foregroundWatch.Stop();
+            displayedGesture = null;
+            overlay.Clear();
+            if (selection.Slot >= 0 && gesture.Window.IsForeground)
+                Run(() => ActionRunner.Run(gesture.Pages.At(selection.Page)[selection.Slot]));
+        });
+        input.Clicked += button => Post(() => Run(() => NativeInput.ReplayClick(button)));
+
+        menu.Items.Add("轮盘设置", null, (_, _) => OpenSettings());
+        pause = new ToolStripMenuItem("暂停轮盘");
+        pause.Click += (_, _) => TogglePause();
+        menu.Items.Add(pause);
+        menu.Items.Add("重置键盘状态", null, (_, _) => Run(input.ResetKeyboardState));
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("退出", null, (_, _) => ExitThread());
+        tray = new NotifyIcon { Icon = icon, Text = "指尖轮盘", ContextMenuStrip = menu, Visible = true };
+        tray.MouseClick += (_, args) =>
+        {
+            if (args.Button == MouseButtons.Left)
+                OpenSettings();
+        };
+
+        wake = ThreadPool.RegisterWaitForSingleObject(showSettings, (_, _) => Post(OpenSettings),
+            null, Timeout.Infinite, executeOnlyOnce: false);
+        if (firstRun || configurationError is not null)
+            Post(() =>
+            {
+                OpenSettings();
+                if (configurationError is not null)
+                    Notify("轮盘配置", configurationError);
+            });
+    }
+
+    private WheelPages? ResolvePages(DesktopWindow window)
+    {
+        string? executable = settings.Profiles.Length == 0 && settings.BlockedPrograms.Length == 0
+            ? null : WindowPrograms.ExecutablePath(window);
+        if (executable is not null && settings.IsBlocked(executable))
+            return null;
+
+        var main = new WheelSlots(settings.Actions);
+        var profile = executable is null ? null : settings.ForProgram(executable);
+        return new WheelPages(main, profile is null ? null : new WheelSlots(profile.Actions, settings.Actions));
+    }
+
+    private void OpenSettings()
+    {
+        if (editor is not null)
+        {
+            if (editor.WindowState == FormWindowState.Minimized)
+                editor.WindowState = FormWindowState.Normal;
+            editor.Activate();
+            return;
+        }
+
+        input.Enabled = false;
+        input.Cancel();
+        editor = new SettingsForm(settings, icon, input.ShortcutCapture);
+        editor.FormClosed += (_, _) =>
+        {
+            if (editor.Saved is { } saved)
+            {
+                settings = saved;
+                input.Button = saved.Button;
+                input.ShowOuterRingByDefault = saved.ShowOuterRingByDefault;
+            }
+            editor = null;
+            input.Enabled = !paused;
+        };
+        editor.Show();
+        editor.Activate();
+    }
+
+    private void TogglePause()
+    {
+        paused = !paused;
+        input.Enabled = !paused && editor is null;
+        if (paused)
+            input.Cancel();
+        pause.Checked = paused;
+        pause.Text = paused ? "恢复轮盘" : "暂停轮盘";
+        tray.Text = paused ? "指尖轮盘（已暂停）" : "指尖轮盘";
+    }
+
+    private void Post(Action action)
+    {
+        try { overlay.BeginInvoke(action); }
+        catch (InvalidOperationException) when (!overlay.IsHandleCreated) { }
+    }
+
+    private void Run(Action action)
+    {
+        try { action(); }
+        catch (Exception error) when (error is Win32Exception or InvalidOperationException or IOException or ArgumentException)
+        {
+            Notify("轮盘动作执行失败", error.Message);
+        }
+    }
+
+    private void Notify(string title, string text) => tray.ShowBalloonTip(3500, title, text, ToolTipIcon.Warning);
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            wake.Unregister(null);
+            foregroundWatch.Dispose();
+            editor?.Close();
+            input.Dispose();
+            tray.Dispose();
+            menu.Dispose();
+            icon.Dispose();
+            overlay.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+}
