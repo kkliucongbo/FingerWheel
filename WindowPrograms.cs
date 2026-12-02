@@ -25,6 +25,15 @@ internal static class WindowPrograms
 
     public static DesktopWindow Foreground() => Identify(GetForegroundWindow());
 
+    public static bool IsPresented(nint window) =>
+        IsWindowVisible(window) && !IsIconic(window) && !IsCloaked(window);
+
+    public static void RevealIfHidden(nint window)
+    {
+        if (!IsWindowVisible(window))
+            ShowWindow(window, 5);
+    }
+
     public static string? ProtocolExecutable(string protocol)
     {
         const uint useProtocolAssociation = 0x1000;
@@ -199,6 +208,9 @@ internal static class WindowPrograms
 
     [DllImport("user32.dll")]
     private static extern bool ShowWindowAsync(nint handle, int command);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(nint handle, int command);
 
     [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
     private static extern int AssocQueryString(uint flags, uint value, string association, string verb,

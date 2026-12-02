@@ -189,6 +189,9 @@ internal sealed class WheelApplication : ApplicationContext
 
     private WheelPages? ResolvePages(DesktopWindow window)
     {
+        if (editor is { IsHandleCreated: true } settingsWindow && WindowPrograms.IsPresented(settingsWindow.Handle))
+            return null;
+
         string? executable = settings.Profiles.Length == 0 && settings.BlockedPrograms.Length == 0
             ? null : WindowPrograms.ExecutablePath(window);
         if (executable is not null && settings.IsBlocked(executable))
@@ -205,11 +208,11 @@ internal sealed class WheelApplication : ApplicationContext
         {
             if (editor.WindowState == FormWindowState.Minimized)
                 editor.WindowState = FormWindowState.Normal;
+            WindowPrograms.RevealIfHidden(editor.Handle);
             editor.Activate();
             return;
         }
 
-        input.Enabled = false;
         input.Cancel();
         editor = new SettingsForm(settings, icon, input.ShortcutCapture);
         editor.FormClosed += (_, _) =>
@@ -221,7 +224,6 @@ internal sealed class WheelApplication : ApplicationContext
                 input.ShowOuterRingByDefault = saved.ShowOuterRingByDefault;
             }
             editor = null;
-            input.Enabled = !paused;
         };
         editor.Show();
         editor.Activate();
@@ -230,7 +232,7 @@ internal sealed class WheelApplication : ApplicationContext
     private void TogglePause()
     {
         paused = !paused;
-        input.Enabled = !paused && editor is null;
+        input.Enabled = !paused;
         if (paused)
             input.Cancel();
         pause.Checked = paused;

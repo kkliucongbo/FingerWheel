@@ -4,10 +4,10 @@
 
 ## 下载并运行
 
-以下使用说明对应源码版本 1.9.5。便携版版本以 Releases 页面为准。
+以下使用说明对应源码版本 1.9.6。便携版版本以 Releases 页面为准。
 
 1. 在 [GitHub Releases](https://github.com/kkliucongbo/FingerWheel/releases/latest) 下载 Windows x64 便携版 EXE。程序已打包 .NET 运行时。
-2. 将 EXE 放在有写入权限的文件夹中并双击运行。左键点击任务栏通知区域里的指尖轮盘图标，即可打开设置。
+2. 将 EXE 放在有写入权限的文件夹中并双击运行。左键点击任务栏通知区域里的指尖轮盘图标，即可打开或恢复设置。设置窗口最小化或隐藏时，轮盘仍可触发。
 3. 按住鼠标右键并移动光标。将光标移到目标扇区后松开右键，运行该扇区的动作。可在设置中把触发键改为中键或鼠标侧键。
 
 ## 编辑轮盘和场景
@@ -37,5 +37,3 @@ dotnet publish .\WheelMenu.csproj -c Release -r win-x64 --self-contained true `
 	-p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false `
 	-o .\dist
 ```
-
-构建完成后，程序位于 `dist\指尖轮盘.exe`。
