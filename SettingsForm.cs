@@ -24,12 +24,14 @@ internal sealed class SettingsForm : Form
     private readonly Button pickValue = MakeButton("浏览…", 78);
     private readonly Button removeProgram = MakeButton("删除场景", 90);
     private readonly Button restore = MakeButton("恢复预设", 132);
+    private readonly Button resetSkin = MakeButton("恢复默认", 88);
     private readonly ContextMenuStrip browseMenu = new();
     private readonly ToolTip tips = new();
     private readonly WheelPreview preview;
     private readonly List<ProgramWheel> profiles;
     private WheelAction[] defaultActions;
     private string[] blockedPrograms;
+    private byte[]? skinImage;
     private readonly bool startupInitiallyEnabled;
     private WheelAction[] CurrentActions => ActionsAt(program.SelectedIndex);
     private WheelSlots CurrentWheel => program.SelectedIndex > 0
@@ -50,6 +52,9 @@ internal sealed class SettingsForm : Form
         {
             Dock = DockStyle.Fill, Margin = Padding.Empty, BackColor = Canvas
         };
+        var initialSkin = WheelSkin.OpenBackdrop(settings.SkinImage);
+        skinImage = initialSkin is null ? null : settings.SkinImage;
+        preview.SetSkin(initialSkin);
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -69,7 +74,7 @@ internal sealed class SettingsForm : Form
         ForeColor = Ink;
         BackColor = Background;
         StartPosition = FormStartPosition.CenterScreen;
-        MinimumSize = new Size(900, 646);
+        MinimumSize = new Size(900, 676);
         ClientSize = new Size(1100, 970);
         MaximizeBox = false;
 
@@ -165,7 +170,7 @@ internal sealed class SettingsForm : Form
 
         var edit = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 10, Margin = Padding.Empty,
+            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 11, Margin = Padding.Empty,
             Padding = new Padding(16, 12, 16, 8), BackColor = Surface
         };
         edit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -175,6 +180,7 @@ internal sealed class SettingsForm : Form
             edit.RowStyles.Add(new RowStyle(SizeType.Absolute, row % 2 == 0 ? 20 : 32));
         edit.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         edit.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
+        edit.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
         var inspectorTitle = Caption("扇区设置", Ink);
         inspectorTitle.Font = new Font(Font.FontFamily, 11, FontStyle.Bold);
         edit.Controls.Add(inspectorTitle, 0, 0);
@@ -221,6 +227,29 @@ internal sealed class SettingsForm : Form
         outerRing.Margin = Padding.Empty;
         appearance.Controls.Add(outerRing, 1, 0);
         edit.Controls.Add(appearance, 0, 9);
+
+        var skinRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty };
+        skinRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        skinRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 104));
+        skinRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88));
+        skinRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        var skinTitle = Caption("轮盘皮肤", Ink);
+        skinTitle.Anchor = AnchorStyles.Left;
+        skinTitle.Font = new Font(Font.FontFamily, 10, FontStyle.Bold);
+        skinRow.Controls.Add(skinTitle, 0, 0);
+        var chooseSkin = MakeButton("选择图片…", 96);
+        chooseSkin.Anchor = AnchorStyles.Left;
+        chooseSkin.Margin = Padding.Empty;
+        chooseSkin.Height = 30;
+        skinRow.Controls.Add(chooseSkin, 1, 0);
+        resetSkin.Anchor = AnchorStyles.Left;
+        resetSkin.Margin = Padding.Empty;
+        resetSkin.Height = 30;
+        resetSkin.AccessibleName = "恢复默认皮肤";
+        resetSkin.Enabled = skinImage is not null;
+        resetSkin.Click += (_, _) => SetSkinDraft(null, null);
+        skinRow.Controls.Add(resetSkin, 2, 0);
+        edit.Controls.Add(skinRow, 0, 10);
         workspace.Controls.Add(edit, 1, 0);
 
         var global = new TableLayoutPanel
@@ -317,6 +346,7 @@ internal sealed class SettingsForm : Form
         root.Controls.Add(footer, 0, 4);
         AcceptButton = save;
         CancelButton = close;
+        chooseSkin.Click += async (_, _) => await SelectSkinImage(chooseSkin, save);
 
         trigger.SelectedIndex = (int)settings.Button;
         RefreshPrograms(0);
@@ -488,6 +518,54 @@ internal sealed class SettingsForm : Form
         SetStatus();
     }
 
+    private async Task SelectSkinImage(Button chooseSkin, Button save)
+    {
+        using var dialog = new OpenFileDialog
+        {
+            Title = "选择轮盘皮肤图片",
+            Filter = "图片文件 (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp",
+            CheckFileExists = true
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        string fileName = dialog.FileName;
+        chooseSkin.Enabled = resetSkin.Enabled = save.Enabled = false;
+        status.Text = "正在读取皮肤图片…";
+        try
+        {
+            var data = await Task.Run(() => WheelSkin.Import(fileName));
+            if (IsDisposed)
+                return;
+            var backdrop = WheelSkin.OpenBackdrop(data) ?? throw new InvalidDataException("无法预览这张图片。");
+            SetSkinDraft(data, backdrop);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            if (!IsDisposed)
+            {
+                SetStatus("皮肤图片未导入。");
+                MessageBox.Show(this, error.Message, "无法读取皮肤图片", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+        finally
+        {
+            if (!IsDisposed)
+            {
+                chooseSkin.Enabled = save.Enabled = true;
+                resetSkin.Enabled = skinImage is not null;
+            }
+        }
+    }
+
+    private void SetSkinDraft(byte[]? data, Bitmap? backdrop)
+    {
+        skinImage = data;
+        preview.SetSkin(backdrop);
+        resetSkin.Enabled = data is not null;
+        SetStatus();
+    }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing)
@@ -516,7 +594,7 @@ internal sealed class SettingsForm : Form
         }
 
         var next = new WheelSettings((TriggerButton)trigger.SelectedIndex, defaultActions, profiles.ToArray(), blockedPrograms,
-            outerRing.Checked);
+            outerRing.Checked, skinImage);
         try
         {
             if (startup.Checked != startupInitiallyEnabled)
@@ -600,6 +678,7 @@ internal sealed class SettingsForm : Form
 internal sealed class WheelPreview : Control
 {
     private WheelSlots wheel;
+    private Bitmap? skin;
     private int selected;
     private Point pressPoint;
     private int pressed = -1;
@@ -622,6 +701,13 @@ internal sealed class WheelPreview : Control
 
     private float ScaleFactor => DeviceDpi / 96f;
 
+    public void SetSkin(Bitmap? backdrop)
+    {
+        skin?.Dispose();
+        skin = backdrop;
+        Invalidate();
+    }
+
     public void UpdateActions(WheelSlots next, int selection)
     {
         wheel = next;
@@ -636,10 +722,17 @@ internal sealed class WheelPreview : Control
         e.Graphics.TranslateTransform(Width / 2f, Height / 2f);
         e.Graphics.ScaleTransform(ScaleFactor, ScaleFactor);
         WheelPainter.Draw(e.Graphics, wheel, dragging ? dropTarget : selected, preview: true,
-            dragSource: dragging ? pressed : -1);
+            dragSource: dragging ? pressed : -1, skin: skin);
         e.Graphics.Restore(state);
         if (Focused && ShowFocusCues)
             ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(ClientRectangle, -3, -3));
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            skin?.Dispose();
+        base.Dispose(disposing);
     }
 
     protected override void OnPaintBackground(PaintEventArgs e)

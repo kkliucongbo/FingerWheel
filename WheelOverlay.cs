@@ -159,7 +159,7 @@ internal static class WheelPainter
     private static readonly RectangleF HubTitleBox = new(-28, 4, 56, 16);
 
     public static void Draw(Graphics graphics, WheelSlots wheel, int selected, bool preview, int dragSource = -1,
-        bool showOuterRing = true, PointF? pointerOffset = null)
+        bool showOuterRing = true, PointF? pointerOffset = null, Bitmap? skin = null)
     {
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
         graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
@@ -169,16 +169,21 @@ internal static class WheelPainter
         using var shadow = new Pen(Color.FromArgb(60, 0, 14, 20), 4);
         graphics.DrawEllipse(shadow, -radius - 2, -radius + 1, 2 * radius + 4, 2 * radius + 4);
 
-        using var inner = new SolidBrush(Color.FromArgb(184, 24, 56, 65));
-        using var middle = new SolidBrush(Color.FromArgb(184, 17, 39, 48));
-        using var middleAlternate = new SolidBrush(Color.FromArgb(184, 22, 46, 55));
-        using var outer = new SolidBrush(Color.FromArgb(184, 12, 31, 44));
-        using var outerAlternate = new SolidBrush(Color.FromArgb(184, 16, 37, 50));
+        if (skin is not null)
+            DrawSkin(graphics, skin, radius);
+
+        int sectorOpacity = skin is null ? 184 : 96;
+        using var inner = new SolidBrush(Color.FromArgb(sectorOpacity, 24, 56, 65));
+        using var middle = new SolidBrush(Color.FromArgb(sectorOpacity, 17, 39, 48));
+        using var middleAlternate = new SolidBrush(Color.FromArgb(sectorOpacity, 22, 46, 55));
+        using var outer = new SolidBrush(Color.FromArgb(sectorOpacity, 12, 31, 44));
+        using var outerAlternate = new SolidBrush(Color.FromArgb(sectorOpacity, 16, 37, 50));
         using var accent = new SolidBrush(Color.FromArgb(228, 145, 241, 211));
         using var previewEmpty = new SolidBrush(Color.FromArgb(112, 151, 157));
         using var brightText = new SolidBrush(Color.FromArgb(243, 254, 252));
         using var inheritedText = new SolidBrush(Color.FromArgb(165, 202, 204));
         using var darkText = new SolidBrush(Color.FromArgb(12, 47, 46));
+        using var textShadow = skin is null ? null : new SolidBrush(Color.FromArgb(224, 6, 17, 23));
         using var dividingLine = new Pen(Color.FromArgb(176, 78, 113, 120), 1.2f);
         using var keyline = new Pen(Color.FromArgb(225, 125, 176, 178), 1.3f);
         using var dragLine = new Pen(Color.FromArgb(214, 158, 243, 221), 2f) { DashStyle = DashStyle.Dash };
@@ -247,6 +252,12 @@ internal static class WheelPainter
             var textBox = new RectangleF(point.X - LabelSize.Width / 2, point.Y - LabelSize.Height / 2,
                 LabelSize.Width, LabelSize.Height);
             var textBrush = active ? darkText : preview && wheel.Inherits(i) ? inheritedText : brightText;
+            if (!active && textShadow is not null)
+            {
+                var shadowBox = textBox;
+                shadowBox.Offset(1, 1);
+                graphics.DrawString(action.Label, isInner ? innerFont : outerFont, textShadow, shadowBox, format);
+            }
             graphics.DrawString(action.Label, isInner ? innerFont : outerFont, textBrush, textBox, format);
             graphics.Restore(state);
         }
@@ -258,6 +269,17 @@ internal static class WheelPainter
             format.FormatFlags = StringFormatFlags.NoWrap;
             graphics.DrawString(wheel.Title, hubFont, brightText, HubTitleBox, format);
         }
+    }
+
+    private static void DrawSkin(Graphics graphics, Bitmap skin, float visibleRadius)
+    {
+        using var clip = new GraphicsPath();
+        clip.AddEllipse(-visibleRadius, -visibleRadius, 2 * visibleRadius, 2 * visibleRadius);
+        var state = graphics.Save();
+        graphics.SetClip(clip, CombineMode.Intersect);
+        float radius = WheelGeometry.OuterRadius;
+        graphics.DrawImage(skin, new RectangleF(-radius, -radius, 2 * radius, 2 * radius));
+        graphics.Restore(state);
     }
 
     private static GraphicsPath SectorPath(WheelSector geometry)
@@ -312,6 +334,7 @@ internal static class WheelPainter
 internal sealed class WheelOverlay : Form
 {
     private const uint ShowTopmostFlags = 0x0040 | 0x0010 | 0x0002 | 0x0001;
+    private Bitmap? skin;
 
     public WheelOverlay()
     {
@@ -333,6 +356,13 @@ internal sealed class WheelOverlay : Form
         }
     }
 
+    public void SetSkin(byte[]? data)
+    {
+        var next = WheelSkin.OpenBackdrop(data);
+        skin?.Dispose();
+        skin = next;
+    }
+
     public void UpdateWheel(WheelPlacement placement, WheelSlots wheel, WheelSelection selection)
     {
         int width = (int)(WheelGeometry.Width * placement.Scale / 2) * 2;
@@ -343,7 +373,7 @@ internal sealed class WheelOverlay : Form
             graphics.TranslateTransform(width / 2f, height / 2f);
             graphics.ScaleTransform(placement.Scale, placement.Scale);
             WheelPainter.Draw(graphics, wheel, selection.Slot, preview: false, showOuterRing: selection.OuterRingVisible,
-                pointerOffset: selection.Slot >= 0 ? selection.PointerOffset : null);
+                pointerOffset: selection.Slot >= 0 ? selection.PointerOffset : null, skin: skin);
         }
 
         var location = new NativePoint { X = placement.Center.X - width / 2, Y = placement.Center.Y - height / 2 };
@@ -369,6 +399,13 @@ internal sealed class WheelOverlay : Form
     }
 
     public void Clear() => ShowWindow(Handle, 0);
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            skin?.Dispose();
+        base.Dispose(disposing);
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct BlendFunction { public byte Operation, Flags, ConstantAlpha, AlphaFormat; }

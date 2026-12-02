@@ -46,7 +46,8 @@ internal sealed record WheelPages(WheelSlots Main, WheelSlots? Scene)
 }
 
 internal sealed record WheelSettings(TriggerButton Button, WheelAction[] Actions, ProgramWheel[] Profiles,
-    string[] BlockedPrograms, bool ShowOuterRingByDefault = true)
+    string[] BlockedPrograms, bool ShowOuterRingByDefault = true,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] byte[]? SkinImage = null)
 {
     private static readonly StringComparer Paths = StringComparer.OrdinalIgnoreCase;
 
@@ -143,14 +144,15 @@ internal sealed record WheelSettings(TriggerButton Button, WheelAction[] Actions
         WheelAction[] actions = ExpandActions(settings.Actions);
         for (int i = 0; i < profiles.Length; i++)
             profiles[i] = profiles[i] with { Actions = ExpandActions(profiles[i].Actions) };
-        return new WheelSettings(settings.Button, actions, profiles, blockedPrograms, settings.ShowOuterRingByDefault ?? true);
+        return new WheelSettings(settings.Button, actions, profiles, blockedPrograms, settings.ShowOuterRingByDefault ?? true,
+            WheelSkin.ReadPayload(settings.SkinImage));
     }
 
     private static bool ValidActions(WheelAction[] actions) =>
         actions.All(action => action is not null && ActionRunner.Validate(action) is null);
 
     private sealed record StoredSettings(TriggerButton Button, WheelAction[]? Actions, ProgramWheel[]? Profiles,
-        string[]? BlockedPrograms, bool? ShowOuterRingByDefault);
+        string[]? BlockedPrograms, bool? ShowOuterRingByDefault, JsonElement SkinImage);
 
     public void Save() => WriteSettings(JsonSerializer.Serialize(this, JsonOptions), overwrite: true);
 

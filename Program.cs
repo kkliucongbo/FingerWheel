@@ -77,6 +77,7 @@ internal sealed class WheelApplication : ApplicationContext
         }
 
         icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? (Icon)SystemIcons.Application.Clone();
+        overlay.SetSkin(settings.SkinImage);
         _ = overlay.Handle;
         input = new WheelInput(ResolvePages)
         {
@@ -222,6 +223,7 @@ internal sealed class WheelApplication : ApplicationContext
                 settings = saved;
                 input.Button = saved.Button;
                 input.ShowOuterRingByDefault = saved.ShowOuterRingByDefault;
+                overlay.SetSkin(saved.SkinImage);
             }
             editor = null;
         };
