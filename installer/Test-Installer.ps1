@@ -1,0 +1,97 @@
+param(
+    [Parameter(Mandatory)][string]$Installer,
+    [Parameter(Mandatory)][string]$Portable,
+    [Parameter(Mandatory)][string]$Version
+)
+
+$ErrorActionPreference = 'Stop'
+$app = Join-Path $env:ProgramFiles 'FingerWheel'
+$exe = Join-Path $app '指尖轮盘.exe'
+$sidecar = Join-Path $app 'settings.json'
+$profile = Join-Path $env:LOCALAPPDATA 'FingerWheel'
+$settings = Join-Path $profile 'Installed\settings.json'
+$shortcut = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) '指尖轮盘.lnk'
+$uninstallKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\kkliucongbo.FingerWheel_is1'
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$startupCommand = '"' + $exe + '"'
+
+if ($env:GITHUB_ACTIONS -ne 'true' -or (Test-Path $app) -or (Test-Path $profile) -or
+    (Test-Path $shortcut) -or (Test-Path $uninstallKey) -or
+    (Get-ItemProperty -LiteralPath $runKey -Name FingerWheel -ErrorAction SilentlyContinue)) {
+    throw 'Installer verification requires a clean, disposable Windows runner.'
+}
+
+$Installer = (Resolve-Path -LiteralPath $Installer).Path
+$expectedHash = (Get-FileHash -LiteralPath $Portable).Hash
+
+function Invoke-Package([string]$File, [string]$Stage) {
+    $log = Join-Path $env:RUNNER_TEMP "FingerWheel-$Stage.log"
+    $arguments = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', ('/LOG="' + $log + '"'))
+    $process = Start-Process -FilePath $File -ArgumentList $arguments -Wait -PassThru
+    if ($process.ExitCode -ne 0) {
+        Get-Content -LiteralPath $log -Tail 40
+        throw "$Stage exited with code $($process.ExitCode)."
+    }
+}
+
+function Assert-Installed {
+    if ((Get-FileHash -LiteralPath $exe).Hash -ne $expectedHash) {
+        throw 'The installed EXE does not match the portable build.'
+    }
+    $record = Get-ItemProperty -LiteralPath $uninstallKey
+    if ($record.DisplayVersion -ne $Version -or -not (Test-Path -LiteralPath $shortcut)) {
+        throw 'The expected uninstall entry or Start menu shortcut is missing.'
+    }
+    $shell = New-Object -ComObject WScript.Shell
+    if ($shell.CreateShortcut($shortcut).TargetPath -ne $exe) {
+        throw 'The Start menu shortcut targets the wrong executable.'
+    }
+}
+
+function Assert-SettingsPreserved {
+    if ((Get-FileHash -LiteralPath $sidecar).Hash -ne $sidecarHash -or
+        (Get-FileHash -LiteralPath $settings).Hash -ne $profileHash) {
+        throw 'An existing settings file changed.'
+    }
+}
+
+function Invoke-Uninstall {
+    $record = Get-ItemProperty -LiteralPath $uninstallKey
+    Invoke-Package $record.UninstallString.Trim('"') 'uninstall'
+    if ((Test-Path $exe) -or (Test-Path $shortcut) -or (Test-Path $uninstallKey)) {
+        throw 'Uninstall left the executable or its Windows integration behind.'
+    }
+}
+
+Invoke-Package $Installer 'fresh-install'
+Assert-Installed
+if ((Test-Path $sidecar) -or (Test-Path $settings)) {
+    throw 'The installer should let the application create settings at first run.'
+}
+Invoke-Uninstall
+Write-Host 'Fresh installation and uninstall passed.'
+
+# Simulate an older copy placed manually in Program Files, with no uninstall entry.
+New-Item -ItemType Directory -Force -Path $app,(Split-Path $settings) | Out-Null
+Copy-Item -LiteralPath $Portable -Destination $exe
+Add-Content -LiteralPath $exe -AsByteStream -Value ([byte[]](1, 2, 3))
+Set-Content -LiteralPath $sidecar -Value '{"old":"sidecar"}'
+Set-Content -LiteralPath $settings -Value '{"old":"user profile"}'
+$sidecarHash = (Get-FileHash -LiteralPath $sidecar).Hash
+$profileHash = (Get-FileHash -LiteralPath $settings).Hash
+if (-not (Test-Path $runKey)) { New-Item -Path $runKey | Out-Null }
+New-ItemProperty -LiteralPath $runKey -Name FingerWheel -Value $startupCommand | Out-Null
+
+Invoke-Package $Installer 'upgrade-manual-copy'
+Assert-Installed
+Assert-SettingsPreserved
+if ((Get-ItemPropertyValue -LiteralPath $runKey -Name FingerWheel) -ne $startupCommand) {
+    throw 'Upgrade altered the existing startup entry.'
+}
+
+Invoke-Uninstall
+Assert-SettingsPreserved
+if (Get-ItemProperty -LiteralPath $runKey -Name FingerWheel -ErrorAction SilentlyContinue) {
+    throw 'Uninstall left a startup entry pointing at the removed executable.'
+}
+Write-Host 'Manual-copy upgrade passed. Upgrade and uninstall preserved both settings files.'

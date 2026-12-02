@@ -16,6 +16,7 @@ jobs:
     outputs:
       version: ${{ steps.package.outputs.version }}
       artifact_name: ${{ steps.package.outputs.artifact_name }}
+      setup_name: ${{ steps.package.outputs.setup_name }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -36,7 +37,7 @@ jobs:
           -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false
           -o ./dist
 
-      - name: Name the executable with its version
+      - name: Build and name the Windows packages
         id: package
         shell: pwsh
         run: |
@@ -44,15 +45,38 @@ jobs:
           if ($version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$') {
             throw "Expected a version such as 1.9.5 in WheelMenu.csproj. Found '$version'."
           }
+          $numericVersion = ($version -split '[-+]', 2)[0]
+          $compiler = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+          $iscc = if ($compiler) { $compiler.Source } else { "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          $messages = './obj/installer-tools/ChineseSimplified.isl'
+          New-Item -ItemType Directory -Force (Split-Path $messages) | Out-Null
+          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/jrsoftware/issrc/is-6_7_4/Files/Languages/Unofficial/ChineseSimplified.isl' -OutFile $messages
+          if ((Get-FileHash -LiteralPath $messages).Hash -ne '7D544B9BB1D142CFA11F2E5D3CC8ABE2E55F8E066C5124E3772675AA236E1278') {
+            throw 'The Inno Setup language file did not match its expected SHA-256.'
+          }
+          & $iscc "/DAppVersion=$version" "/DAppNumericVersion=$numericVersion" ./installer/FingerWheel.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $artifact = "FingerWheel-win-x64-v$version"
+          $setup = "FingerWheel-Setup-win-x64-v$version"
           Rename-Item -LiteralPath './dist/指尖轮盘.exe' -NewName "$artifact.exe"
-          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value @("version=$version", "artifact_name=$artifact")
+          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value @("version=$version", "artifact_name=$artifact", "setup_name=$setup")
 
-      - name: Upload the portable executable
+      - name: Verify install, upgrade, and uninstall
+        shell: pwsh
+        timeout-minutes: 5
+        run: >-
+          ./installer/Test-Installer.ps1
+          -Installer './dist/${{ steps.package.outputs.setup_name }}.exe'
+          -Portable './dist/${{ steps.package.outputs.artifact_name }}.exe'
+          -Version '${{ steps.package.outputs.version }}'
+
+      - name: Upload the Windows packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.package.outputs.artifact_name }}
-          path: dist/${{ steps.package.outputs.artifact_name }}.exe
+          path: |
+            dist/${{ steps.package.outputs.artifact_name }}.exe
+            dist/${{ steps.package.outputs.setup_name }}.exe
           if-no-files-found: error
           compression-level: 0
 
@@ -66,7 +90,7 @@ jobs:
       group: release-${{ needs.build.outputs.version }}
       cancel-in-progress: false
     steps:
-      - name: Download the portable executable
+      - name: Download the Windows packages
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.build.outputs.artifact_name }}
@@ -79,20 +103,28 @@ jobs:
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.build.outputs.version }}
           ARTIFACT_NAME: ${{ needs.build.outputs.artifact_name }}
+          SETUP_NAME: ${{ needs.build.outputs.setup_name }}
         run: |
           tag="v$VERSION"
-          file="$ARTIFACT_NAME.exe"
-          asset="release/$file"
-          test -s "$asset"
+          files=("$ARTIFACT_NAME.exe" "$SETUP_NAME.exe")
+          assets=("release/${files[0]}" "release/${files[1]}")
+          for asset in "${assets[@]}"; do
+            test -s "$asset"
+          done
 
           release=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" |
             jq -sc --arg tag "$tag" 'map(.[]) | map(select(.tag_name == $tag)) | first // empty')
+          asset_uploaded() {
+            jq -e --arg file "$1" 'any(.assets[]; .name == $file and .state == "uploaded")' <<< "$release" >/dev/null
+          }
           if [[ -n "$release" && $(jq -r '.draft' <<< "$release") == false ]]; then
-            jq -e --arg file "$file" 'any(.assets[]; .name == $file and .state == "uploaded")' <<< "$release" >/dev/null || {
-              echo "::error::Release $tag already exists without $file."
-              exit 1
-            }
-            echo "Release $tag already includes $file."
+            for file in "${files[@]}"; do
+              asset_uploaded "$file" || {
+                echo "::error::Release $tag already exists without $file."
+                exit 1
+              }
+            done
+            echo "Release $tag already includes both Windows packages."
             exit 0
           fi
 
@@ -108,14 +140,16 @@ jobs:
             flags+=(--prerelease)
           fi
           if [[ -z "$release" ]]; then
-            gh release create "$tag" "$asset" --target "$GITHUB_SHA" --title "指尖轮盘 $VERSION" --generate-notes "${flags[@]}"
+            gh release create "$tag" "${assets[@]}" --target "$GITHUB_SHA" --title "指尖轮盘 $VERSION" --generate-notes "${flags[@]}"
           else
             jq -e --arg sha "$GITHUB_SHA" '.target_commitish == $sha' <<< "$release" >/dev/null || {
               echo "::error::Draft release $tag was created for a different commit."
               exit 1
             }
-            if ! jq -e --arg file "$file" 'any(.assets[]; .name == $file and .state == "uploaded")' <<< "$release" >/dev/null; then
-              gh release upload "$tag" "$asset" --clobber
-            fi
+            for file in "${files[@]}"; do
+              if ! asset_uploaded "$file"; then
+                gh release upload "$tag" "release/$file" --clobber
+              fi
+            done
             gh release edit "$tag" --draft=false "${flags[@]}"
           fi
