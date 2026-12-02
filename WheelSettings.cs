@@ -187,7 +187,7 @@ internal static class ActionRunner
         return null;
     }
 
-    public static void Run(WheelAction action)
+    public static string? Run(WheelAction action)
     {
         switch (action.Kind)
         {
@@ -196,8 +196,14 @@ internal static class ActionRunner
                 break;
             case ActionKind.Open:
                 string target = Environment.ExpandEnvironmentVariables(action.Value);
+                string? browser = Uri.TryCreate(target, UriKind.Absolute, out var uri) &&
+                    (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+                    ? WindowPrograms.ProtocolExecutable(uri.Scheme) : null;
+                if (browser is not null)
+                    WindowPrograms.AllowExecutableForeground(browser);
                 Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
-                break;
+                return browser;
         }
+        return null;
     }
 }

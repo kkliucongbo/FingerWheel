@@ -52,10 +52,12 @@ internal sealed class WheelApplication : ApplicationContext
     private readonly ToolStripMenuItem pause;
     private readonly RegisteredWaitHandle wake;
     private readonly System.Windows.Forms.Timer wheelFrames = new() { Interval = 16 };
+    private readonly System.Windows.Forms.Timer browserFocus = new() { Interval = 120 };
     private WheelSettings settings;
     private SettingsForm? editor;
     private WheelGesture? displayedGesture;
     private (WheelGesture Gesture, WheelSelection Selection)? pendingFrame;
+    private (DesktopWindow Source, string Executable, long Deadline)? pendingBrowser;
     private bool paused;
 
     public WheelApplication(EventWaitHandle showSettings)
@@ -82,25 +84,15 @@ internal sealed class WheelApplication : ApplicationContext
             ShowOuterRingByDefault = settings.ShowOuterRingByDefault
         };
         wheelFrames.Tick += (_, _) => DrawWheelFrame();
+        browserFocus.Tick += (_, _) => FocusOpenedBrowser();
         input.WheelChanged += (gesture, selection) =>
         {
+            if (pendingBrowser is not null)
+                StopBrowserFocus();
             pendingFrame = (gesture, selection);
             wheelFrames.Start();
         };
-        input.WheelClosed += (gesture, selection) => Post(() =>
-        {
-            if (ReferenceEquals(pendingFrame?.Gesture, gesture))
-                pendingFrame = null;
-            if (ReferenceEquals(displayedGesture, gesture))
-            {
-                displayedGesture = null;
-                overlay.Clear();
-            }
-            if (pendingFrame is null && displayedGesture is null)
-                wheelFrames.Stop();
-            if (selection.Slot >= 0 && gesture.Window.IsForeground)
-                Run(() => ActionRunner.Run(gesture.Pages.At(selection.Page)[selection.Slot]));
-        });
+        input.WheelClosed += (gesture, selection) => Post(() => CompleteWheel(gesture, selection));
         input.Clicked += button => Post(() => Run(() => NativeInput.ReplayClick(button)));
 
         menu.Items.Add("轮盘设置", null, (_, _) => OpenSettings());
@@ -126,6 +118,43 @@ internal sealed class WheelApplication : ApplicationContext
                 if (configurationError is not null)
                     Notify("轮盘配置", configurationError);
             });
+    }
+
+    private void CompleteWheel(WheelGesture gesture, WheelSelection selection)
+    {
+        if (ReferenceEquals(pendingFrame?.Gesture, gesture))
+            pendingFrame = null;
+        if (ReferenceEquals(displayedGesture, gesture))
+        {
+            displayedGesture = null;
+            overlay.Clear();
+        }
+        if (pendingFrame is null && displayedGesture is null)
+            wheelFrames.Stop();
+        if (selection.Slot < 0 || !gesture.Window.IsForeground)
+            return;
+
+        Run(() =>
+        {
+            if (ActionRunner.Run(gesture.Pages.At(selection.Page)[selection.Slot]) is not { } browser)
+                return;
+            pendingBrowser = (gesture.Window, browser, Environment.TickCount64 + 1200);
+            browserFocus.Start();
+        });
+    }
+
+    private void FocusOpenedBrowser()
+    {
+        if (pendingBrowser is { } pending && pending.Source.IsForeground &&
+            Environment.TickCount64 < pending.Deadline && !WindowPrograms.TryActivateExecutable(pending.Executable))
+            return;
+        StopBrowserFocus();
+    }
+
+    private void StopBrowserFocus()
+    {
+        pendingBrowser = null;
+        browserFocus.Stop();
     }
 
     private void DrawWheelFrame()
@@ -232,6 +261,7 @@ internal sealed class WheelApplication : ApplicationContext
         {
             wake.Unregister(null);
             wheelFrames.Dispose();
+            browserFocus.Dispose();
             editor?.Close();
             input.Dispose();
             tray.Dispose();

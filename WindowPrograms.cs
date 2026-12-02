@@ -25,6 +25,52 @@ internal static class WindowPrograms
 
     public static DesktopWindow Foreground() => Identify(GetForegroundWindow());
 
+    public static string? ProtocolExecutable(string protocol)
+    {
+        const uint useProtocolAssociation = 0x1000;
+        const uint executableString = 2;
+        uint length = 0;
+        if (AssocQueryString(useProtocolAssociation, executableString, protocol, "open", null, ref length) != 1 ||
+            length is 0 or > 32768)
+            return null;
+
+        var path = new StringBuilder((int)length);
+        if (AssocQueryString(useProtocolAssociation, executableString, protocol, "open", path, ref length) != 0)
+            return null;
+        string executable = path.ToString();
+        return WheelSettings.IsProgramPath(executable) ? executable : null;
+    }
+
+    public static void AllowExecutableForeground(string executable)
+    {
+        if (FindOpenWindow(executable) is { } window)
+            AllowSetForegroundWindow(window.ProcessId);
+    }
+
+    public static bool TryActivateExecutable(string executable)
+    {
+        if (FindOpenWindow(executable) is not { } window)
+            return false;
+        if (window.IsForeground)
+            return true;
+        if (IsIconic(window.Handle))
+            ShowWindowAsync(window.Handle, 9);
+        return SetForegroundWindow(window.Handle);
+    }
+
+    private static DesktopWindow? FindOpenWindow(string executable)
+    {
+        DesktopWindow? result = null;
+        EnumWindows((handle, _) =>
+        {
+            if (!IsCloaked(handle) && ReadProgram(handle) is { } program &&
+                WheelSettings.SameProgram(program.ExecutablePath, executable))
+                result = Identify(handle);
+            return result is null;
+        }, 0);
+        return result;
+    }
+
     public static string? ExecutablePath(DesktopWindow window)
     {
         string? path = ReadImagePath(window.ProcessId);
@@ -75,8 +121,7 @@ internal static class WindowPrograms
 
     private static WindowTarget? Target(nint handle, Point point)
     {
-        if (handle == 0 || IsIconic(handle) ||
-            (DwmGetWindowAttribute(handle, 14, out int cloaked, sizeof(int)) == 0 && cloaked != 0))
+        if (handle == 0 || IsIconic(handle) || IsCloaked(handle))
             return null;
 
         if (DwmGetWindowAttribute(handle, 9, out WindowRect rect, Marshal.SizeOf<WindowRect>()) != 0 &&
@@ -114,6 +159,9 @@ internal static class WindowPrograms
         return new DesktopWindow(handle, processId);
     }
 
+    private static bool IsCloaked(nint handle) =>
+        DwmGetWindowAttribute(handle, 14, out int cloaked, sizeof(int)) == 0 && cloaked != 0;
+
     private static string? ReadImagePath(uint processId)
     {
         if (processId == 0)
@@ -142,6 +190,19 @@ internal static class WindowPrograms
 
     [DllImport("user32.dll")]
     private static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(uint processId);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(nint handle);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindowAsync(nint handle, int command);
+
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
+    private static extern int AssocQueryString(uint flags, uint value, string association, string verb,
+        StringBuilder? output, ref uint length);
 
     [DllImport("user32.dll")]
     private static extern nint WindowFromPoint(NativePoint point);
