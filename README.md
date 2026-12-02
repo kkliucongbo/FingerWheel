@@ -1,0 +1,36 @@
+# 指尖轮盘
+
+指尖轮盘是一个 Windows 托盘工具。按住鼠标触发键并移动光标，即可通过三圈轮盘运行快捷键或打开常用目标。轮盘共有 48 个扇区，可按前台程序分别设置。
+
+## 下载并运行
+
+1. 在 [GitHub Releases](https://github.com/kkliucongbo/FingerWheel/releases/latest) 下载 Windows x64 便携版 EXE。程序已打包 .NET 运行时。
+2. 将 EXE 放在有写入权限的文件夹中并双击运行。左键点击任务栏通知区域里的指尖轮盘图标，即可打开设置。
+3. 按住鼠标右键并移动光标。将光标移到目标扇区后松开右键，运行该扇区的动作。可在设置中把触发键改为中键或鼠标侧键。
+
+## 编辑轮盘和场景
+
+- 在 **轮盘布局** 中点击扇区，设置动作名称和类型。选 **模拟快捷键** 后点击 **捕获…**，输入键盘快捷键或鼠标按键。选 **打开目标** 可填写程序、文件、文件夹或网址。
+- 拖动已有动作到空白扇区可移动动作，拖到已有动作的扇区可交换位置。布局预览按 100% 显示，窗口较小时可滚动编辑各个扇区。
+- 在 **场景** 中选择 **主轮盘** 编辑通用动作。点击 **添加场景…**，从运行中的程序列表选择应用，或将准星拖到目标窗口，为该程序配置分轮盘。
+- 运行时，分轮盘的空白扇区继承主轮盘同一位置的动作。轮盘打开时，滚轮向上切到主轮盘，向下切回当前应用的分轮盘。
+- 关闭 **默认显示最外圈** 后，光标移出中圈时展开外圈。在 **屏蔽程序** 里添加应用，可在该应用位于前台时禁用轮盘。
+
+点击 **保存** 应用设置。直接点击 **关闭** 会放弃本次编辑。可在设置中开启 **开机启动**，也可以通过托盘右键菜单暂停轮盘或重置键盘状态。
+
+## 迁移配置
+
+配置文件 `settings.json` 保存在 EXE 所在文件夹。迁移时一起复制这两个文件。如果目标电脑的程序或文件路径不同，可在设置里重新选择。
+
+## 从源码构建
+
+在 Windows 上安装 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)，然后在仓库根目录运行以下 PowerShell 命令。
+
+```powershell
+dotnet publish .\WheelMenu.csproj -c Release -r win-x64 --self-contained true `
+	-p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+	-p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false `
+	-o .\dist
+```
+
+构建完成后，程序位于 `dist\指尖轮盘.exe`。
