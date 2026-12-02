@@ -37,3 +37,7 @@ dotnet publish .\WheelMenu.csproj -c Release -r win-x64 --self-contained true `
 ```
 
 构建完成后，程序位于 `dist\指尖轮盘.exe`。
+
+## 本地 Git 忽略规则
+
+`.gitignore` 和 `AGENTS.md` 在本机维护。新克隆仓库后，可以把 `/bin/`、`/obj/` 和 `/dist/` 逐行加到 `.git/info/exclude`，让构建产物和便携版的个人配置留在本地。
