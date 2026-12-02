@@ -38,6 +38,12 @@ dotnet publish .\WheelMenu.csproj -c Release -r win-x64 --self-contained true `
 
 构建完成后，程序位于 `dist\指尖轮盘.exe`。
 
+## GitHub 自动构建
+
+推送到 `main` 分支，或打开、更新面向 `main` 的拉取请求时，GitHub Actions 会构建 Windows x64 便携版。也可以在 [Build Windows 工作流](https://github.com/kkliucongbo/FingerWheel/actions/workflows/build-windows.yml) 中选择 **Run workflow** 手动构建。
+
+构建成功后，在运行详情页的 **Artifacts** 区域下载 `FingerWheel-win-x64`，解压后运行 `指尖轮盘.exe`。
+
 ## 本地 Git 忽略规则
 
 `.gitignore` 和 `AGENTS.md` 在本机维护。新克隆仓库后，可以把 `/bin/`、`/obj/` 和 `/dist/` 逐行加到 `.git/info/exclude`，让构建产物和便携版的个人配置留在本地。
