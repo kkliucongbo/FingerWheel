@@ -42,9 +42,11 @@ function Assert-Installed {
     if ($record.DisplayVersion -ne $Version -or -not (Test-Path -LiteralPath $shortcut)) {
         throw 'The expected uninstall entry or Start menu shortcut is missing.'
     }
-    $shell = New-Object -ComObject WScript.Shell
-    if ($shell.CreateShortcut($shortcut).TargetPath -ne $exe) {
-        throw 'The Start menu shortcut targets the wrong executable.'
+    $shell = New-Object -ComObject Shell.Application
+    $link = $shell.NameSpace((Split-Path $shortcut)).ParseName((Split-Path $shortcut -Leaf))
+    $target = $link.ExtendedProperty('System.Link.TargetParsingPath')
+    if (-not $target -or (Get-Item -LiteralPath $target -ErrorAction SilentlyContinue).FullName -ne $exe) {
+        throw "The Start menu shortcut targets '$target', expected '$exe'."
     }
 }
 
