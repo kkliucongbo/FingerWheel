@@ -21,7 +21,8 @@ internal sealed class SettingsForm : Form
         TickStyle = TickStyle.None, AutoSize = false, Dock = DockStyle.Fill, Margin = new Padding(0, 3, 5, 3)
     };
     private readonly Label selectedSlot = Caption("", Ink);
-    private readonly ComboBox kind = Picker("动作类型", ["留空", "模拟快捷键", "打开目标", "运行命令", "模拟输入"]);
+    private readonly ComboBox kind = Picker("动作类型", ["留空", "模拟快捷键", "打开或运行", "模拟输入"]);
+    private readonly ComboBox launchMode = Picker("执行方式", ["打开目标", "运行命令"]);
     private readonly TextBox label = new() { AccessibleName = "动作名称", MaxLength = 24 };
     private readonly Label valueCaption = Caption("", Ink);
     private readonly TextBox value = new();
@@ -200,7 +201,18 @@ internal sealed class SettingsForm : Form
         selectedSlot.Font = new Font(Font.FontFamily, 12, FontStyle.Bold);
         selectedSlot.ForeColor = Color.FromArgb(9, 104, 94);
         edit.Controls.Add(selectedSlot, 0, 1);
-        AddField(edit, 2, "动作类型", kind);
+        var kindRow = new TableLayoutPanel { ColumnCount = 2, RowCount = 1 };
+        kindRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        kindRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        kind.Dock = DockStyle.Top;
+        kind.Margin = Padding.Empty;
+        launchMode.Width = 116;
+        launchMode.Dock = DockStyle.Top;
+        launchMode.Margin = new Padding(6, 0, 0, 0);
+        kindRow.Controls.Add(kind, 0, 0);
+        kindRow.Controls.Add(launchMode, 1, 0);
+        AddField(edit, 2, "动作类型", kindRow);
+        kindRow.Height = 32;
         AddField(edit, 4, "动作名称", label);
         var targetRow = new TableLayoutPanel
         {
@@ -411,19 +423,8 @@ internal sealed class SettingsForm : Form
             (actions[source], actions[target]) = (actions[target], actions[source]);
             ShowAction(target);
         };
-        kind.SelectedIndexChanged += (_, _) =>
-        {
-            if (loading)
-                return;
-            var previous = CurrentActions[index].Kind;
-            var next = (ActionKind)kind.SelectedIndex;
-            loading = true;
-            if ((previous is ActionKind.Command or ActionKind.Text) || (next is ActionKind.Command or ActionKind.Text))
-                value.Clear();
-            UpdateEditor();
-            loading = false;
-            UpdateDraft();
-        };
+        kind.SelectedIndexChanged += (_, _) => ChangeActionType();
+        launchMode.SelectedIndexChanged += (_, _) => ChangeActionType();
         label.TextChanged += (_, _) => UpdateDraft();
         value.TextChanged += (_, _) => UpdateDraft();
         browseMenu.Items.Add("程序或文件…", null, (_, _) =>
@@ -440,7 +441,7 @@ internal sealed class SettingsForm : Form
         });
         pickValue.Click += (_, _) =>
         {
-            if ((ActionKind)kind.SelectedIndex == ActionKind.Shortcut)
+            if (SelectedActionKind == ActionKind.Shortcut)
             {
                 using var dialog = new ShortcutCaptureForm(Font, shortcutRecorder);
                 if (dialog.ShowDialog(this) == DialogResult.OK && dialog.Shortcut is { } shortcut)
@@ -532,7 +533,14 @@ internal sealed class SettingsForm : Form
         index = selected;
         selectedSlot.Text = WheelGeometry.SlotNames[selected];
         WheelAction action = CurrentActions[selected];
-        kind.SelectedIndex = (int)action.Kind;
+        kind.SelectedIndex = action.Kind switch
+        {
+            ActionKind.Shortcut => 1,
+            ActionKind.Open or ActionKind.Command => 2,
+            ActionKind.Text => 3,
+            _ => 0
+        };
+        launchMode.SelectedIndex = action.Kind == ActionKind.Command ? 1 : 0;
         UpdateEditor();
         label.Text = action.Label;
         value.Text = action.Value;
@@ -541,10 +549,38 @@ internal sealed class SettingsForm : Form
         SetStatus();
     }
 
+    private ActionKind SelectedActionKind => kind.SelectedIndex switch
+    {
+        1 => ActionKind.Shortcut,
+        2 => launchMode.SelectedIndex == 1 ? ActionKind.Command : ActionKind.Open,
+        3 => ActionKind.Text,
+        _ => ActionKind.Empty
+    };
+
+    private void ChangeActionType()
+    {
+        if (loading)
+            return;
+
+        ActionKind previous = CurrentActions[index].Kind;
+        ActionKind next = SelectedActionKind;
+        bool switchingLaunchMode = IsLaunchAction(previous) && IsLaunchAction(next);
+        loading = true;
+        if (previous != next && !switchingLaunchMode &&
+            (previous is ActionKind.Command or ActionKind.Text || next is ActionKind.Command or ActionKind.Text))
+            value.Clear();
+        UpdateEditor();
+        loading = false;
+        UpdateDraft();
+    }
+
+    private static bool IsLaunchAction(ActionKind type) => type is ActionKind.Open or ActionKind.Command;
+
     private void UpdateEditor()
     {
-        var type = (ActionKind)kind.SelectedIndex;
+        ActionKind type = SelectedActionKind;
         bool multiline = type == ActionKind.Text;
+        launchMode.Visible = IsLaunchAction(type);
         label.Enabled = type != ActionKind.Empty;
         value.Enabled = type != ActionKind.Empty;
         value.ReadOnly = type == ActionKind.Shortcut;
@@ -554,9 +590,10 @@ internal sealed class SettingsForm : Form
         valueRowHeight.Height = LogicalToDeviceUnits(multiline ? 56 : 32);
         valueCaption.Text = type switch
         {
+            ActionKind.Open => "路径或网址",
             ActionKind.Command => "命令行",
             ActionKind.Text => "输入文本",
-            _ => "快捷键或路径"
+            _ => "快捷键"
         };
         value.AccessibleName = valueCaption.Text;
         pickValue.Visible = type is ActionKind.Shortcut or ActionKind.Open;
@@ -584,7 +621,7 @@ internal sealed class SettingsForm : Form
     {
         if (loading)
             return;
-        var type = (ActionKind)kind.SelectedIndex;
+        ActionKind type = SelectedActionKind;
         CurrentActions[index] = new WheelAction(label.Text.Trim(), type,
             type == ActionKind.Text ? value.Text : value.Text.Trim());
         preview.UpdateActions(CurrentWheel, index);

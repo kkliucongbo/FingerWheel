@@ -223,19 +223,6 @@ internal static class WheelPainter
         using var hub = new SolidBrush(Color.FromArgb(hubOpacity, 12, 30, 37));
         graphics.FillEllipse(hub, -hubRadius, -hubRadius, hubRadius * 2, hubRadius * 2);
         graphics.DrawEllipse(keyline, -hubRadius, -hubRadius, hubRadius * 2, hubRadius * 2);
-        if (selected >= 0 && selected < visibleSlots)
-        {
-            WheelAction action = wheel[selected];
-            Font font = selected < WheelGeometry.InnerSlots ? innerFont : outerFont;
-            SizeF textSize = action.Kind == ActionKind.Empty ? new SizeF(4, 4) :
-                graphics.MeasureString(action.Label, font, LabelSize, format);
-            var state = graphics.Save();
-            if (wheel.IsScene)
-                graphics.SetClip(RectangleF.Inflate(HubTitleBox, 0, -2), CombineMode.Exclude);
-            DrawArrow(graphics, WheelGeometry.Sector(selected), textSize, pointerOffset);
-            graphics.Restore(state);
-        }
-
         for (int i = 0; i < visibleSlots; i++)
         {
             var action = wheel[i];
@@ -268,6 +255,11 @@ internal static class WheelPainter
             using var hubFont = new Font("Microsoft YaHei UI", 11f, FontStyle.Bold, GraphicsUnit.Pixel);
             format.FormatFlags = StringFormatFlags.NoWrap;
             DrawLabel(graphics, wheel.Title, hubFont, brightText, HubTitleBox, format, textShadow);
+        }
+        if (selected >= 0 && selected < visibleSlots)
+        {
+            WheelSector sector = WheelGeometry.Sector(selected);
+            DrawArrow(graphics, pointerOffset ?? sector.AtRadius(LabelRadius(sector)));
         }
     }
 
@@ -313,33 +305,31 @@ internal static class WheelPainter
     private static float LabelRadius(WheelSector geometry) => (geometry.Near + geometry.Far) / 2 +
         (geometry.Near == WheelGeometry.HubRadius ? 6 : 0);
 
-    private static void DrawArrow(Graphics graphics, WheelSector geometry, SizeF textSize, PointF? pointerOffset)
+    private static void DrawArrow(Graphics graphics, PointF target)
     {
-        PointF direction = geometry.AtRadius(1);
-        float pointerRadius = float.PositiveInfinity;
-        if (pointerOffset is { } pointer)
-        {
-            pointerRadius = MathF.Sqrt(pointer.X * pointer.X + pointer.Y * pointer.Y);
-            direction = new PointF(pointer.X / pointerRadius, pointer.Y / pointerRadius);
-        }
-        float halfWidth = Math.Clamp(textSize.Width / 2, 2, LabelSize.Width / 2);
-        float halfHeight = Math.Clamp(textSize.Height / 2, 2, LabelSize.Height / 2);
-        float textEdge = MathF.Min(halfWidth / MathF.Abs(direction.X), halfHeight / MathF.Abs(direction.Y));
-        float tipRadius = MathF.Min(LabelRadius(geometry) - textEdge - 5, pointerRadius - 8);
-        float stemRadius = tipRadius - 15;
+        const float pointerGap = 5;
+        const float headLength = 10;
+        const float headHalfWidth = 3.5f;
+        float radius = MathF.Sqrt(target.X * target.X + target.Y * target.Y);
+        if (radius <= pointerGap + headLength)
+            return;
+
+        var direction = new PointF(target.X / radius, target.Y / radius);
+        float tipRadius = radius - pointerGap;
+        float stemRadius = tipRadius - headLength;
         PointF tip = new(direction.X * tipRadius, direction.Y * tipRadius);
         PointF stem = new(direction.X * stemRadius, direction.Y * stemRadius);
         var head = new PointF[]
         {
             tip,
-            new(stem.X - direction.Y * 6, stem.Y + direction.X * 6),
-            new(stem.X + direction.Y * 6, stem.Y - direction.X * 6)
+            new(stem.X - direction.Y * headHalfWidth, stem.Y + direction.X * headHalfWidth),
+            new(stem.X + direction.Y * headHalfWidth, stem.Y - direction.X * headHalfWidth)
         };
         var arrowColor = Color.FromArgb(234, 190, 255, 230);
         var outlineColor = Color.FromArgb(175, 11, 30, 37);
-        using var shadow = new Pen(outlineColor, 5) { StartCap = LineCap.Round };
-        using var line = new Pen(arrowColor, 2.4f) { StartCap = LineCap.Round };
-        using var headBorder = new Pen(outlineColor, 1.3f) { LineJoin = LineJoin.Round };
+        using var shadow = new Pen(outlineColor, 2.7f) { StartCap = LineCap.Round };
+        using var line = new Pen(arrowColor, 1.35f) { StartCap = LineCap.Round };
+        using var headBorder = new Pen(outlineColor, .8f) { LineJoin = LineJoin.Round };
         using var headFill = new SolidBrush(arrowColor);
         graphics.DrawLine(shadow, PointF.Empty, stem);
         graphics.DrawLine(line, PointF.Empty, stem);
