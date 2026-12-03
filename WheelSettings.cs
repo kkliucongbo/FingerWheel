@@ -48,7 +48,8 @@ internal sealed record WheelPages(WheelSlots Main, WheelSlots? Scene)
 internal sealed record WheelSettings(TriggerButton Button, WheelAction[] Actions, ProgramWheel[] Profiles,
     string[] BlockedPrograms, bool ShowOuterRingByDefault = true,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] byte[]? SkinImage = null,
-    int BackgroundTransparency = WheelSettings.DefaultBackgroundTransparency)
+    int BackgroundTransparency = WheelSettings.DefaultBackgroundTransparency,
+    bool RunAsAdministrator = false)
 {
     public const int DefaultBackgroundTransparency = 28;
     private static readonly StringComparer Paths = StringComparer.OrdinalIgnoreCase;
@@ -118,14 +119,16 @@ internal sealed record WheelSettings(TriggerButton Button, WheelAction[] Actions
             profiles[i] = profiles[i] with { Actions = ExpandActions(profiles[i].Actions) };
         return new WheelSettings(settings.Button, actions, profiles, blockedPrograms, settings.ShowOuterRingByDefault ?? true,
             WheelSkin.ReadPayload(settings.SkinImage),
-            Math.Clamp(settings.BackgroundTransparency ?? DefaultBackgroundTransparency, 0, 100));
+            Math.Clamp(settings.BackgroundTransparency ?? DefaultBackgroundTransparency, 0, 100),
+            settings.RunAsAdministrator);
     }
 
     private static bool ValidActions(WheelAction[] actions) =>
         actions.All(action => action is not null && ActionRunner.Validate(action) is null);
 
     private sealed record StoredSettings(TriggerButton Button, WheelAction[]? Actions, ProgramWheel[]? Profiles,
-        string[]? BlockedPrograms, bool? ShowOuterRingByDefault, JsonElement SkinImage, int? BackgroundTransparency);
+        string[]? BlockedPrograms, bool? ShowOuterRingByDefault, JsonElement SkinImage, int? BackgroundTransparency,
+        bool RunAsAdministrator);
 
     public string ToJson() => JsonSerializer.Serialize(this, JsonOptions);
 }

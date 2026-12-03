@@ -14,6 +14,7 @@ internal sealed class SettingsForm : Form
     private readonly ComboBox trigger = Picker("触发键", ["鼠标右键", "鼠标中键", "侧键 · 后退", "侧键 · 前进"]);
     private readonly ComboBox program = Picker("场景", []);
     private readonly SettingsToggle startup = new("开机启动");
+    private readonly SettingsToggle administrator = new("以管理员身份运行");
     private readonly SettingsToggle outerRing = new("默认显示最外圈");
     private readonly TrackBar transparency = new()
     {
@@ -42,6 +43,7 @@ internal sealed class SettingsForm : Form
     private string[] blockedPrograms;
     private byte[]? skinImage;
     private readonly bool startupInitiallyEnabled;
+    private readonly bool administratorInitiallyEnabled;
     private WheelAction[] CurrentActions => ActionsAt(program.SelectedIndex);
     private WheelSlots CurrentWheel => program.SelectedIndex > 0
         ? new(profiles[program.SelectedIndex - 1], defaultActions)
@@ -56,6 +58,7 @@ internal sealed class SettingsForm : Form
         this.settingsStore = settingsStore;
         defaultActions = (WheelAction[])settings.Actions.Clone();
         blockedPrograms = settings.BlockedPrograms;
+        administratorInitiallyEnabled = administrator.Checked = settings.RunAsAdministrator;
         outerRing.Checked = settings.ShowOuterRingByDefault;
         transparency.Value = settings.BackgroundTransparency;
         profiles = settings.Profiles.Select(profile => profile with { Actions = (WheelAction[])profile.Actions.Clone() }).ToList();
@@ -306,13 +309,14 @@ internal sealed class SettingsForm : Form
 
         var global = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, Margin = new Padding(0, 9, 0, 0),
+            Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 1, Margin = new Padding(0, 9, 0, 0),
             Padding = new Padding(12, 0, 12, 0), BackColor = Surface
         };
         global.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 83));
-        global.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 35));
-        global.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 27));
-        global.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 38));
+        global.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
+        global.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 22));
+        global.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 23));
+        global.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 30));
         global.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         var general = Caption("全局设置", Ink);
         general.Font = new Font(Font.FontFamily, 10, FontStyle.Bold);
@@ -350,25 +354,10 @@ internal sealed class SettingsForm : Form
         blocked.Controls.Add(blockPrograms, 1, 0);
         global.Controls.Add(blocked, 2, 0);
 
-        var startupRow = GlobalGroup(3);
-        startupRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        startupRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 39));
-        startupRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 50));
-        var startupCopy = Column();
-        startupCopy.Padding = new Padding(0, 2, 0, 0);
-        startupCopy.Controls.Add(Caption("开机启动", Ink));
-        var startupHelp = Caption("登录 Windows 后启动到托盘", Muted);
-        startupHelp.Font = new Font(Font.FontFamily, 9);
-        startupCopy.Controls.Add(startupHelp);
-        startupRow.Controls.Add(startupCopy, 0, 0);
-        var startupState = Caption(startup.Checked ? "开启" : "关闭", Muted);
-        startupState.Anchor = AnchorStyles.Right;
-        startup.CheckedChanged += (_, _) => startupState.Text = startup.Checked ? "开启" : "关闭";
-        startupRow.Controls.Add(startupState, 1, 0);
-        startup.Anchor = AnchorStyles.Right;
-        startup.Margin = Padding.Empty;
-        startupRow.Controls.Add(startup, 2, 0);
-        global.Controls.Add(startupRow, 3, 0);
+        global.Controls.Add(GlobalToggle("开机启动", "登录后启动", startup), 3, 0);
+        global.Controls.Add(GlobalToggle("以管理员身份运行", "保存后重启生效", administrator), 4, 0);
+        administrator.CheckedChanged += (_, _) => SetStatus();
+        tips.SetToolTip(administrator, "手动打开或开机启动时均需要确认 Windows 管理员授权。");
         root.Controls.Add(global, 0, 3);
 
         var footer = new TableLayoutPanel
@@ -704,7 +693,7 @@ internal sealed class SettingsForm : Form
         }
 
         var next = new WheelSettings((TriggerButton)trigger.SelectedIndex, defaultActions, profiles.ToArray(), blockedPrograms,
-            outerRing.Checked, skinImage, transparency.Value);
+            outerRing.Checked, skinImage, transparency.Value, administrator.Checked);
         try
         {
             if (startup.Checked != startupInitiallyEnabled)
@@ -726,7 +715,26 @@ internal sealed class SettingsForm : Form
     private void SetStatus(string? error = null)
     {
         status.ForeColor = error is null ? Muted : Error;
-        status.Text = error ?? SaveHint;
+        status.Text = error ?? (administrator.Checked != administratorInitiallyEnabled
+            ? "保存后重启指尖轮盘，管理员设置才会生效。" : SaveHint);
+    }
+
+    private TableLayoutPanel GlobalToggle(string title, string description, SettingsToggle toggle)
+    {
+        var group = GlobalGroup(2);
+        group.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        group.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 50));
+        var captions = Column();
+        captions.Padding = new Padding(0, 2, 0, 0);
+        captions.Controls.Add(Caption(title, Ink));
+        var hint = Caption(description, Muted);
+        hint.Font = new Font(Font.FontFamily, 9);
+        captions.Controls.Add(hint);
+        group.Controls.Add(captions, 0, 0);
+        toggle.Anchor = AnchorStyles.Right;
+        toggle.Margin = Padding.Empty;
+        group.Controls.Add(toggle, 1, 0);
+        return group;
     }
 
     private static TableLayoutPanel GlobalGroup(int columns)
